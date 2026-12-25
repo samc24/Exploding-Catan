@@ -330,7 +330,6 @@ export type GameEvent =
   | { type: "cards"; from: number | null; to: number | null; bundle: Bundle; hidden: boolean }
   | { type: "kitten"; pid: number; card: Card }
   | { type: "show"; what: ShowKind; pid: number; jid: number | null }
-  | { type: "hint"; seat: number; text: string }
   | { type: "turnTimeout"; pid: number }
   | { type: "gameOver"; winner: number };
 

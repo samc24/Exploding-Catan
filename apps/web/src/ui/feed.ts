@@ -60,7 +60,7 @@ export function drawFeed(root: HTMLElement, s: GameState, feed: Feed, view: numb
   // Only entries new enough to still be in the journal can be judged gone; a Defused robbery stays and is marked answered.
   const undone = (l: FeedLine) => l.jid !== null && ((l.jid >= oldestKnown && !byId.has(l.jid)) || !!byId.get(l.jid)?.answered);
   const lastLine = feed.lines[feed.lines.length - 1];
-  const signature = `${view}|${feed.lines.length}|${lastLine ? lastLine.seq + lastLine.text : ""}|${[...open.keys()].join(",")}|${[...mine.nope].join(",")}|${[...mine.defuse].join(",")}|${feed.lines.filter(undone).map((l) => l.jid).join(",")}`;
+  const signature = `${view}|${feed.lines.length}|${lastLine ? lastLine.seq + lastLine.text : ""}|${[...open.keys()].join(",")}|${[...mine.nope].join(",")}|${[...mine.defuse].join(",")}|${feed.lines.filter(undone).map((l) => l.jid).join(",")}|${has(cardArt("nope", null))}${has(cardArt("defuse", null))}`;
   if (signature === lastSignature && root.childElementCount === feed.lines.length) return;
   lastSignature = signature;
   clear(root);

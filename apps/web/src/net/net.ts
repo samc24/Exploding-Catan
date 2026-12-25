@@ -37,8 +37,9 @@ export class Net {
   url = "";
   private offset = 0;
   private handlers: NetHandlers;
-  private closedByUs = false;
   private retry: number | null = null;
+  /** We were at a table when the connection dropped. Kept through retries that fail, until the server answers. */
+  private droppedFromRoom = false;
   /** The portrait this person wants, sent to the server once per seat taken. */
   private wantAvatar: string | null = null;
   private avatarSentFor: string | null = null;
@@ -77,9 +78,9 @@ export class Net {
   static savedName(): string { try { return localStorage.getItem(NAME_KEY) ?? ""; } catch { return ""; } }
 
   connect(url: string, name: string): Promise<void> {
-    const hadRoom = !!this.room; // a reconnect after a drop: were we at a table?
+    const hadRoom = this.droppedFromRoom || !!this.room; // a reconnect after a drop: were we at a table?
     this.disconnect();
-    this.closedByUs = false;
+    this.droppedFromRoom = hadRoom;
     this.url = url;
     this.name = name;
     try { localStorage.setItem(SERVER_KEY, url); localStorage.setItem(NAME_KEY, name); } catch { /* fine */ }
@@ -91,12 +92,16 @@ export class Net {
       let token: string | undefined;
       try { token = localStorage.getItem(TOKEN_KEY) ?? undefined; } catch { /* none */ }
       ws.onopen = () => { this.send({ t: "hello", v: PROTOCOL_VERSION, name, ...(token ? { token } : {}) }); };
+      // A socket we have moved on from still has its last words. They settle its own promise and touch nothing else.
+      const stale = () => this.ws !== ws;
       ws.onmessage = (ev) => {
+        if (stale()) return;
         const m = JSON.parse(String(ev.data)) as ServerMsg;
         if (m.t === "welcome") {
           // A fresh token while we were at a table means the server does not know us any more
           // (it restarted, and the free host keeps rooms in memory): the table is gone. Say so, once.
           const lost = hadRoom && m.token !== token;
+          this.droppedFromRoom = false;
           try { localStorage.setItem(TOKEN_KEY, m.token); } catch { /* fine */ }
           this.name = m.name;
           this.handlers.connection(true);
@@ -106,18 +111,23 @@ export class Net {
         }
         this.handle(m);
       };
-      ws.onerror = () => { if (!settled) { settled = true; rej(new Error("could not reach the server")); } };
+      ws.onerror = () => { if (!settled) { settled = true; rej(new Error(stale() ? "this connection was replaced" : "could not reach the server")); } };
       ws.onclose = (ev) => {
-        if (this.ws === ws) this.ws = null;
+        if (stale()) {
+          if (!settled) { settled = true; rej(new Error("this connection was replaced")); }
+          if (!this.ws) this.handlers.connection(false); // hung up on purpose, and nothing took its place
+          return;
+        }
+        this.ws = null;
         this.handlers.connection(false);
         if (!settled) { settled = true; rej(new Error(ev.reason || "the server closed the connection")); return; }
-        // Dropped: come back and pick the seat up again, unless we left on purpose.
-        if (!this.closedByUs && ev.code !== 4000) this.retry = window.setTimeout(() => { this.connect(url, this.name).catch(() => { /* tries again on close */ }); }, 1500);
+        // Dropped: come back and pick the seat up again, unless another tab has it.
+        if (ev.code !== 4000) this.retry = window.setTimeout(() => { this.connect(url, this.name).catch(() => { /* tries again on close */ }); }, 1500);
       };
     });
   }
   disconnect(): void {
-    this.closedByUs = true;
+    this.droppedFromRoom = false;
     if (this.retry) { clearTimeout(this.retry); this.retry = null; }
     if (this.ws) { try { this.ws.close(); } catch { /* gone */ } }
     this.ws = null;

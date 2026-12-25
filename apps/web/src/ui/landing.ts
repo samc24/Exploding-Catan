@@ -6,7 +6,7 @@
    Continue button when a game is waiting).
    ══════════════════════════════════════════════════════════════════════ */
 import { $, clear, h } from "./dom";
-import { cardArt, hexArt, has } from "../media/art";
+import { cardArt, hexArt, paintArt } from "../media/art";
 
 export interface LandingActions {
   bots(): void;
@@ -29,11 +29,8 @@ export function showLanding(a: LandingActions): void {
   const root = $("landing");
   clear(root);
   const tiles = (["wood", "wheat", "ore", "sheep", "brick", "wheat", "wood"] as const).map((t, i) =>
-    h("div", { class: "tile t" + i, style: has(hexArt(t)) ? { backgroundImage: `url(${hexArt(t)})` } : { background: `var(--${t})` } }));
-  const fan = h("div", { class: "fan" }, FAN.map((c, i) => {
-    const art = has(cardArt(c.key, c.flavor)) ? cardArt(c.key, c.flavor) : null;
-    return h("div", { class: "fcard c" + i, style: art ? { backgroundImage: `url(${art})` } : null }, art ? "" : c.key);
-  }));
+    paintArt(h("div", { class: "tile t" + i, style: { backgroundColor: `var(--${t})` } }), hexArt(t)));
+  const fan = h("div", { class: "fan" }, FAN.map((c, i) => paintArt(h("div", { class: "fcard c" + i }), cardArt(c.key, c.flavor), c.key)));
   root.append(
     h("div", { class: "table-bg" }, tiles),
     h("div", { class: "hero" },
@@ -62,7 +59,7 @@ export function showLanding(a: LandingActions): void {
 }
 function beat(img: string, title: string, text: string): HTMLElement {
   return h("div", { class: "beat" },
-    h("div", { class: "beat-img", style: has(img) ? { backgroundImage: `url(${img})` } : null }),
+    paintArt(h("div", { class: "beat-img" }), img),
     h("div", null, h("b", null, title), h("p", null, text)));
 }
 export function hideLanding(): void { const root = $("landing"); root.hidden = true; clear(root); }

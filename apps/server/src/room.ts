@@ -21,6 +21,7 @@ import {
 import {
   EMOJIS, MAX_CHAT, defaultAvatar, freeAvatar, normalizeRoomConfig, recordOf, validAvatar, type GameRecord, type RoomConfig, type RoomInfo, type ServerMsg,
 } from "@exploding-catan/protocol";
+import { readAction } from "./actions";
 import type { RoomSnapshot } from "./store";
 
 export interface Client {
@@ -69,6 +70,7 @@ export class Room {
   private tickTimer: NodeJS.Timeout | null = null;
   private lastEmote = new Map<string, number>();
   private taunts: TauntMemory = createTauntMemory(0);
+  private lastFailure = new Map<string, string>();
 
   constructor(code: string, seats: number, config: RoomConfig, botPace = BOT_PACE, seatGraceMs = SEAT_GRACE_MS) {
     this.code = code;
@@ -177,7 +179,7 @@ export class Room {
      never gone, and the table is never told. */
   private armGrace(uid: string): void {
     if (this.graceTimers.has(uid)) return;
-    this.graceTimers.set(uid, setTimeout(() => { this.graceTimers.delete(uid); this.seatGone(uid); }, this.seatGraceMs));
+    this.graceTimers.set(uid, setTimeout(() => { this.graceTimers.delete(uid); this.guarded("seat", () => this.seatGone(uid)); }, this.seatGraceMs));
   }
   private clearGrace(uid: string): void {
     const t = this.graceTimers.get(uid);
@@ -219,6 +221,7 @@ export class Room {
     if (this.state) { this.state.players[seat].name = c.name; if (was) this.notice(`${c.name} takes over ${was}`, "big"); }
     this.changed();
     this.pushRoom();
+    this.sendState(uid, []);
   }
   /** Give the chair up. Mid-game, an empty chair plays itself until somebody sits down. */
   private vacate(uid: string): void {
@@ -323,19 +326,19 @@ export class Room {
     // A new board does not count an away seat as a player: their chair goes back to the table.
     this.seats = this.seats.map((s) => (s.away ? { uid: null, name: null, bot: false } : s));
     this.table = createTable(this.botSeats(), this.seed);
-    this.stopTimers();
+    this.stopPlay();
     this.changed();
     this.pushRoom();
   }
 
   /* ── play ─────────────────────────────────────────────────────────── */
-  /** A seat's action. Throws Refused when the engine says no. */
+  /** A seat's action, as it came off the wire. Throws Refused when the engine says no. */
   act(uid: string, action: Action): void {
     if (!this.state) throw new Refused("no game in progress");
     const seat = this.seatOf(uid);
-    if (action.type === "tick") throw new Refused("not yours to send");
+    if (action?.type === "tick") throw new Refused("not yours to send");
     if (seat === null) throw new Refused("you are watching, not playing");
-    const err = this.apply({ ...action, seat } as Action);
+    const err = this.apply(readAction(action, seat, this.state));
     if (err) throw new Refused(err);
   }
   private apply(action: Action): string | null {
@@ -353,7 +356,7 @@ export class Room {
     this.changed();
     if (action.type !== "tick") { this.scheduleBots(this.botPace); this.botTaunts(); }
     this.armTicks();
-    if (this.state.phase === "over") { this.stopTimers(); this.pushRoom(); if (before.phase !== "over") this.noteResult(); }
+    if (this.state.phase === "over") { this.stopPlay(); this.pushRoom(); if (before.phase !== "over") this.noteResult(); }
     return null;
   }
   /** The line the record book gets: the people at the table (an away seat is still its person), and who won. */
@@ -395,11 +398,25 @@ export class Room {
     this.botTimer = null;
     const s = this.state;
     if (!s || s.phase === "over" || !hasBots(this.table)) return;
-    const a = nextBotAction(this.table, s, Date.now());
-    if (a) { const err = this.apply(a); if (err) console.warn(`[${this.code}] bot refused: ${a.type} by ${"seat" in a ? a.seat : "-"}: ${err}`); }
-    // Nothing to do yet: a window (hand-over, implode) is passing. Look again soon.
-    this.scheduleBots(a ? this.botPace : Math.min(400, this.botPace));
+    let wait = this.botPace;
+    this.guarded("bot", () => {
+      const a = nextBotAction(this.table, s, Date.now());
+      if (a) { const err = this.apply(a); if (err) console.warn(`[${this.code}] bot refused: ${a.type} by ${"seat" in a ? a.seat : "-"}: ${err}`); }
+      // Nothing to do yet: a window (hand-over, implode) is passing. Look again soon.
+      else wait = Math.min(400, this.botPace);
+    });
+    this.scheduleBots(wait);
   };
+  /** Nobody catches for a timer: an exception in one would end the process, and every table with it.
+      Said once per failure, not four times a second. */
+  private guarded(what: string, fn: () => void): void {
+    try { fn(); this.lastFailure.delete(what); }
+    catch (err) {
+      const line = `[${this.code}] ${what} timer failed: ${err instanceof Error ? err.message : err}`;
+      if (this.lastFailure.get(what) !== line) console.error(line, err);
+      this.lastFailure.set(what, line);
+    }
+  }
   private scheduleBots(ms: number): void {
     if (!hasBots(this.table) || !this.state || this.state.phase === "over") return;
     if (this.botTimer) clearTimeout(this.botTimer);
@@ -411,16 +428,21 @@ export class Room {
   }
   private armTicks(): void {
     if (!this.clocksRunning() || this.tickTimer) return;
-    this.tickTimer = setInterval(() => {
+    this.tickTimer = setInterval(() => this.guarded("clock", () => {
       const cur = this.state;
-      if (!cur || cur.phase === "over") { this.stopTimers(); return; }
+      if (!cur || cur.phase === "over") { this.stopPlay(); return; }
       if ((timerEnabled(cur) && cur.turnTimerUntil > 0) || implodeActive(cur)) this.apply({ type: "tick" });
       else if (!handoverActive(cur, Date.now())) { clearInterval(this.tickTimer!); this.tickTimer = null; }
-    }, TICK_MS);
+    }), TICK_MS);
   }
-  stopTimers(): void {
+  /** The game is over; the people may not be. Somebody who dropped is still given their grace, then the chair. */
+  private stopPlay(): void {
     if (this.botTimer) { clearTimeout(this.botTimer); this.botTimer = null; }
     if (this.tickTimer) { clearInterval(this.tickTimer); this.tickTimer = null; }
+  }
+  /** The room itself is going away. */
+  stopTimers(): void {
+    this.stopPlay();
     for (const t of this.graceTimers.values()) clearTimeout(t);
     this.graceTimers.clear();
   }

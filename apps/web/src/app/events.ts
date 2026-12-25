@@ -2,7 +2,7 @@
    EVENTS — what one action's events mean on this screen
    ══════════════════════════════════════════════════════════════════════
    The engine says what happened; this turns it into flights, reveals,
-   hints, sounds and, at the end, the standings. Runs BEFORE the render
+   sounds and, at the end, the standings. Runs BEFORE the render
    that moves things, so flights are measured against the old layout and
    holds are in place before a counter is drawn.
    ══════════════════════════════════════════════════════════════════════ */
@@ -11,14 +11,14 @@ import { store } from "../state/store";
 import { clock, isBot, net, peopleAt } from "./online";
 import { noteLocalResult, records } from "../state/records";
 import { viewSeat } from "./focus";
-import { feed, hint, ui } from "../state/screen";
+import { feed } from "../state/screen";
 import { openNewGame } from "./game";
 import { afterShowcase, showcase } from "../ui/showcase";
 import { standings } from "../ui/standings";
 import { playEvents } from "../ui/fx";
 import { sfx } from "../media/sfx";
 
-/** Events from one action: flights, showcases, hints, sounds, the final table. */
+/** Events from one action: flights, showcases, sounds, the final table. */
 export function onEvents(s: GameState, events: GameEvent[]): void {
   feed.take(events);
   // Flights are measured against the screen as it is BEFORE this render moves things.
@@ -28,7 +28,6 @@ export function onEvents(s: GameState, events: GameEvent[]): void {
   for (const ev of events) {
     if (ev.type === "show") { showcase(s, ev.what, ev.pid, ev.jid, lineOf(ev.jid), view, now); soundFor(ev.what); }
     if (ev.type === "log") console.warn("engine:", ev.text);
-    if (ev.type === "hint" && ev.seat === ui.seat) hint(ev.text);
     if (ev.type === "production" && ev.sources.length) sfx("slide");
     if (ev.type === "cards" && (ev.from !== null || ev.to !== null)) sfx("slide", { gain: 0.7 });
     if (ev.type === "kitten") sfx("draw");

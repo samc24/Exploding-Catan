@@ -2,7 +2,7 @@
    TRADING — with the bank, and an open offer to the table
    ══════════════════════════════════════════════════════════════════════ */
 import { RES, bundleText, bundleTotal } from "./constants";
-import { give, hasBundle, log, noteGain, player, refuse, take, tradeRate, type Ctx } from "./state";
+import { feed, give, hasBundle, log, noteGain, player, refuse, take, tradeRate, type Ctx } from "./state";
 import { logAction, snapAll } from "./journal";
 import type { Bundle } from "./types";
 
@@ -66,9 +66,10 @@ export function acceptTrade(c: Ctx, seat: number, withSeat: number): void {
   if (!t || t.from !== seat) refuse("no offer of yours is open");
   if (t.replies[withSeat] !== "yes") refuse("they have not accepted");
   const p = player(c, seat), q = player(c, withSeat);
-  // Both sides are checked for the goods first, since a Nope may have moved them.
-  if (!hasBundle(q, t.want)) { t.replies[withSeat] = "cant"; refuse("they no longer have what you want"); }
-  if (!hasBundle(p, t.offer)) { s.trade = null; refuse("you no longer have what you offered"); }
+  // Both sides are checked for the goods first, since a card may have moved them. A refusal
+  // would throw the change away with the clone, so these answer the offer instead of refusing.
+  if (!hasBundle(p, t.offer)) { s.trade = null; dealOff(c, `${p.name} no longer has what they offered — the offer is closed`); return; }
+  if (!hasBundle(q, t.want)) { t.replies[withSeat] = "cant"; dealOff(c, `${q.name} no longer has what ${p.name} wants`); return; }
   const snapBefore = snapAll(s);
   for (const r of RES) {
     p.res[r] -= t.offer[r]; q.res[r] += t.offer[r]; noteGain(c, q, r, t.offer[r]);
@@ -81,6 +82,11 @@ export function acceptTrade(c: Ctx, seat: number, withSeat: number): void {
     actor: seat, target: withSeat, snap: snapBefore,
   });
   s.trade = null;
+}
+
+function dealOff(c: Ctx, why: string): void {
+  feed(c, why, "info");
+  log(c, why + ".");
 }
 
 export function cancelTrade(c: Ctx, seat: number): void {

@@ -15,8 +15,9 @@ import type { Bundle, Card, CardKey, CardPlay, GameState, Player } from "./types
 export function buyCards(c: Ctx, p: Player, spend: Bundle): number {
   const s = c.s;
   for (const r of RES) if (spend[r] < 0 || spend[r] > p.res[r]) refuse("cannot spend what you do not hold");
-  const res = cardsFromPool(spend);
-  const n = Math.min(res.cards, s.deck.length);
+  // Only what the deck can hand over is paid for; the rest of the offer stays in the hand.
+  const res = cardsFromPool(spend, s.deck.length);
+  const n = res.cards;
   if (n < 1) refuse("any 3 different resources buys a card");
   for (const r of RES) { p.res[r] -= res.spent[r]; s.bank[r] += res.spent[r]; }
   c.events.push({ type: "cards", from: p.id, to: null, bundle: res.spent, hidden: false });

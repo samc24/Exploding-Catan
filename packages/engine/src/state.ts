@@ -44,9 +44,6 @@ export function log(c: Ctx, text: string): void {
 export function feed(c: Ctx, text: string, kind: FeedKind, ms?: number): void {
   c.events.push(ms === undefined ? { type: "feed", text, kind, turn: c.s.turnCounter } : { type: "feed", text, kind, ms, turn: c.s.turnCounter });
 }
-export function hint(c: Ctx, seat: number, text: string): void {
-  c.events.push({ type: "hint", seat, text });
-}
 
 /* ── modes ─────────────────────────────────────────────────────────── */
 export function fastStart(s: GameState): boolean {
@@ -212,11 +209,12 @@ export function tradeRate(s: GameState, p: Player, r: Res): number {
 }
 
 /** How many kitten cards a pool of resources buys: three DIFFERENT types each,
-    spending one from each of the three deepest piles until it cannot. */
-export function cardsFromPool(pool: Bundle): { cards: number; spent: Bundle; left: Bundle } {
+    spending one from each of the three deepest piles until it cannot, or until
+    there are `max` of them (the deck may not have more). */
+export function cardsFromPool(pool: Bundle, max = Infinity): { cards: number; spent: Bundle; left: Bundle } {
   const left: Bundle = { ...pool };
   let n = 0;
-  for (;;) {
+  while (n < max) {
     const have = RES.filter((r) => left[r] > 0).sort((a, b) => left[b] - left[a]);
     if (have.length < 3) break;
     left[have[0]]--; left[have[1]]--; left[have[2]]--;
