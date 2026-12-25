@@ -253,4 +253,57 @@ await page.screenshot({ path: `${OUT}/20-bought.png` });
   await page.click("#fxBtn"); await page.click("#fxBtn"); // back to full
   await page.keyboard.press("Escape");
 }
+// ── what to build: one kind of spot on the board at a time, and a confirm that says what it is ──
+{
+  const deal = async (res) => {
+    await page.evaluate((res) => {
+      const s = JSON.parse(localStorage.getItem("exploding-catan:game"));
+      s.phase = "main"; s.select = null; s.seven = null; s.attackDue = []; s.robberDue = []; s.trade = null; s.forcedNope = null;
+      s.players[s.cur].res = res;
+      localStorage.setItem("exploding-catan:game", JSON.stringify(s));
+    }, res);
+    await reloadInto(page);
+  };
+  const board = () => page.evaluate(() => ({ city: document.querySelectorAll("#board circle.spot").length, road: document.querySelectorAll("#board .spot.road").length, armed: document.querySelectorAll("#board .spot.armed").length }));
+  const row = page.locator("#bottom .buildrow");
+  await deal({ wood: 1, brick: 1, sheep: 0, wheat: 2, ore: 3 });
+  let b = await board();
+  const offered = (await row.locator("button").allTextContents()).join(",");
+  console.log("picker:", offered, "| lit before a pick:", JSON.stringify(b));
+  if (offered !== "Road,City") errors.push(`the picker does not offer exactly what can be built: ${offered}`);
+  if (b.city || b.road) errors.push("spots are lit before a kind is picked");
+  await row.locator('button:has-text("City")').click(); await page.waitForTimeout(60);
+  b = await board();
+  if (!b.city || b.road) errors.push(`City does not light the cities alone: ${JSON.stringify(b)}`);
+  // The misclick this is here for: two clicks dead in the middle of a city's spot used to build the road lying over it.
+  const before = await state(page), who = before.cur;
+  const spot = await page.locator("#board circle.spot").first().boundingBox();
+  const x = spot.x + spot.width / 2, y = spot.y + spot.height / 2;
+  await page.mouse.click(x, y); await page.waitForTimeout(80);
+  const said = (await row.textContent()) || "";
+  await page.screenshot({ path: `${OUT}/22-build-confirm.png` });
+  console.log("confirm:", said);
+  if (!/Build a city\?/.test(said) || !/2 Wheat, 3 Ore/.test(said)) errors.push(`the confirm does not say what is built and what it costs: ${said}`);
+  // Escape backs out one step at a time: the armed spot, then the pick.
+  await page.keyboard.press("Escape"); await page.waitForTimeout(50);
+  b = await board();
+  if (b.armed || !b.city) errors.push("Escape did not un-arm the spot and keep the pick");
+  await page.keyboard.press("Escape"); await page.waitForTimeout(50);
+  b = await board();
+  if (b.city || b.road) errors.push("a second Escape did not put the picker back");
+  await row.locator('button:has-text("City")').click(); await page.waitForTimeout(60);
+  await page.mouse.click(x, y); await page.waitForTimeout(150); await page.mouse.click(x, y); await page.waitForTimeout(250);
+  let after = await state(page);
+  console.log("two clicks on the city: cities", before.players[who].cities, "->", after.players[who].cities, "roads", before.players[who].roads, "->", after.players[who].roads);
+  if (after.players[who].cities !== before.players[who].cities + 1 || after.players[who].roads !== before.players[who].roads) errors.push("two clicks on a city's spot did not build the city");
+  // Only roads are left to build: lit without asking, and the button in the bar is the second click.
+  await page.waitForTimeout(700);
+  b = await board();
+  if (!b.road || b.city) errors.push(`with one kind possible its spots are not simply lit: ${JSON.stringify(b)}`);
+  await page.locator("#board .spot.road").first().dispatchEvent("click"); await page.waitForTimeout(80);
+  await row.locator('button:has-text("Build road")').click(); await page.waitForTimeout(250);
+  after = await state(page);
+  if (after.players[who].roads !== before.players[who].roads + 1) errors.push("the Build road button did not build the armed road");
+  if (await row.count()) errors.push("the picker stays with nothing left to build");
+}
 await finish(browser, errors);

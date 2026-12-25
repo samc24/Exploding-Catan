@@ -39,6 +39,10 @@
 .seatrow .tag{font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);border:1px solid var(--line);border-radius:5px;padding:0 5px}
 .seatrow .tag.you{color:#2a1a0a;background:var(--accent);border-color:var(--accent)}
 
+#modal .rulehead{margin:12px 0 2px;font-size:10px;letter-spacing:.5px;text-transform:uppercase;color:var(--dim);font-weight:600}
+#modal .ruleline{margin:2px 0;font-size:13.5px}
+#modal .ruleline .changed{color:var(--accent)}
+
 /* ══ Standings ════════════════════════════════════════════════════════ */
 .rank .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:0}
 #modal .hands{margin-top:12px}

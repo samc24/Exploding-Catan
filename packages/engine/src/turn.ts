@@ -11,7 +11,7 @@ import {
 import { beginHandover, handoverActive, implodeActive, implodeRevealing, logAction, snapAll } from "./journal";
 import { clearImplodeClock, stopTurnTimer, timerEnabled, turnClockHeld } from "./clock";
 import { checkVictory } from "./victory";
-import type { Bundle, GameState, Player, RobberMove } from "./types";
+import type { Bundle, GameState, Player, RobberMove, Snapshot } from "./types";
 
 /* ── setup ─────────────────────────────────────────────────────────── */
 export function beginSetupStep(c: Ctx): void {
@@ -357,7 +357,8 @@ export function finishRobber(c: Ctx, move: RobberMove): void {
   s.select = null;
   journalRobber(c, move);
   if (move.knight) {
-    // The knight counts for whoever played the card, even if it was Defused.
+    // The knight counts for whoever played the card, even if it was Defused. A Nope takes it off again:
+    // the robbery's snapshot is from before the count.
     const p = s.players[move.credit !== undefined ? move.credit : move.actor];
     p.knights++;
     if (p.id === s.cur) s.turnRec.knights++;
@@ -367,6 +368,18 @@ export function finishRobber(c: Ctx, move: RobberMove): void {
   nextRobberMove(c);
 }
 
+/** The board as it stood before the robber was lifted. The move is journalled once it is over, so
+    it is taken back out of the snapshot here: that is what a Nope rewinds to. */
+function beforeRobbery(s: GameState, move: RobberMove): Snapshot {
+  const snap = snapAll(s);
+  snap.robber = move.fromHex!;
+  if (move.stole && move.victim !== undefined) {
+    snap.res[move.actor][move.stole]--;
+    snap.res[move.victim][move.stole]++;
+    if (move.actor === s.cur) snap.rec.gained[move.stole]--;
+  }
+  return snap;
+}
 /** One line for the whole robbery, answerable by anybody with a building on that hex. */
 function journalRobber(c: Ctx, move: RobberMove): void {
   const s = c.s;
@@ -377,8 +390,8 @@ function journalRobber(c: Ctx, move: RobberMove): void {
   const ent = logAction(c, `${thief.name} moves the robber onto the ${where}${took}`, "attack", {
     actor: move.actor,
     target: move.victim === undefined ? null : move.victim,
-    snap: snapAll(s),
-    payload: { robber: true, hex: s.robber },
+    snap: beforeRobbery(s, move),
+    payload: { robber: true, hex: s.robber, ...(move.knight ? { knight: true } : {}) },
     noDefuse: move.noDefuse,
     show: "robbery",
   });

@@ -2,13 +2,13 @@
    THE BOARD — an SVG rebuilt from the state on every render
    ══════════════════════════════════════════════════════════════════════ */
 import {
-  RES_NAME, geometry, canPlaceSettlement, canPlaceRoad, canPlaceCity, affordable, openingRoadLegal, owesAnswer,
-  type GameState, type Geometry,
+  RES_NAME, geometry, canPlaceSettlement, canPlaceRoad, openingRoadLegal, type BuildKind, type GameState, type Geometry,
 } from "@exploding-catan/engine";
 import { clear, svg } from "./dom";
 import { has, hexArt } from "../media/art";
 import { landing } from "./fx";
 import { COARSE } from "./tap";
+import { buildKind, buildSpots } from "./build";
 
 export interface BoardCallbacks {
   vertex(vid: number): void;
@@ -20,6 +20,8 @@ export interface BoardUI {
   seat: number;
   /** Two-click confirm: what the first click armed. */
   armed: { kind: string; id: number } | null;
+  /** What the player picked to build, when there is a choice: the board lights spots of one kind at a time. */
+  build: BuildKind | null;
   /** Watching only: nothing on the board is clickable. */
   spectator?: boolean;
   /** The view: 1 is the whole board; pan is in board units. */
@@ -214,10 +216,7 @@ function spots(s: GameState, geo: Geometry, ui: BoardUI, cb: BoardCallbacks, lay
     return;
   }
 
-  // Ordinary building: your turn, main phase, nothing owed.
-  if (s.cur !== me || s.phase !== "main" || owesAnswer(s) || s.select) return;
-  const p = s.players[me];
-  if (affordable(p, "city")) for (const v of geo.vertices) if (canPlaceCity(s, v.id, me)) vertexSpot(v.id, "city");
-  if (affordable(p, "settlement")) for (const v of geo.vertices) if (canPlaceSettlement(s, geo, v.id, me, false)) vertexSpot(v.id, "settlement");
-  if (affordable(p, "road")) for (const e of geo.edges) if (canPlaceRoad(s, geo, e.id, me, null)) edgeSpot(e.id, "road");
+  // Ordinary building: your turn, main phase, nothing owed. One kind at a time (see build.ts).
+  const can = buildSpots(s, me), kind = buildKind(can, ui.build);
+  if (kind) for (const id of can[kind]) (kind === "road" ? edgeSpot : vertexSpot)(id, kind);
 }

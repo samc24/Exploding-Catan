@@ -108,6 +108,10 @@
   .actions{grid-area:actions;margin-left:0;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px;align-items:stretch}
   .actions .note{max-width:none;font-size:12px;align-self:center;line-height:1.35}
   .actions button{padding:10px 4px;font-size:13px;white-space:nowrap}
+  .actions.building{grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-flow:row}
+  /* One height, asking or confirming: the board must not move between two taps. */
+  .buildrow{min-height:46px}
+  .buildrow button.sm{min-height:40px;padding:6px 8px}
   /* The left column becomes a drawer on the right, behind the header's Log
      button: the same strip, the same boxes, the same log, with a solid back. */
   #sideBtn{display:inline-block}
@@ -162,6 +166,12 @@
   .actions .note,.actions button.primary:only-child{grid-column:1/-1}
   .actions button{padding:7px 4px;font-size:12px}
   .actions button.sm{grid-column:1/-1}
+  .actions.building{grid-template-columns:1fr 1fr}
+  .buildrow{gap:4px;flex-wrap:wrap;min-height:0}
+  .buildrow button.sm{min-height:34px;padding:4px;gap:3px;font-size:11.5px}
+  .buildrow .bpiece{width:14px;height:14px}
+  .buildrow.arm .what{flex:1 1 calc(100% - 24px)}
+  .buildrow.arm button.sm{flex:1 1 0}
   .actions .note{font-size:11.5px}
   /* the board's corners again: the board is narrower than its room here */
   #dice{left:8px;right:auto;top:8px}

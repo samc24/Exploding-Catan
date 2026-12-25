@@ -371,6 +371,33 @@ describe("edges", () => {
   });
 });
 
+describe("ending a game for new rules", () => {
+  it("is the host's to do and nobody else's; the same people start again at the same code", async () => {
+    const a = await hello("Ann"), b = await hello("Ben");
+    a.send({ t: "create", seats: 2, config });
+    const code = (await a.next("room")).room.code;
+    b.send({ t: "join", code });
+    await b.next("room");
+    a.send({ t: "start", seed: 5 });
+    await a.next("state"); await b.next("state");
+    b.send({ t: "restart", end: true });
+    expect((await b.next("error")).message).toMatch(/host/);
+    a.send({ t: "restart" });
+    expect((await a.next("error")).message).toMatch(/not over/);
+    a.drain("room"); b.drain("room");
+    a.send({ t: "restart", end: true });
+    expect((await b.next("room")).room).toMatchObject({ code, started: false, endedBy: "Ann", seat: 1 });
+    b.send({ t: "config", config: { winPoints: 5 } });
+    expect((await b.next("error")).message).toMatch(/host/);
+    a.send({ t: "config", config: { winPoints: 12, mode: "fastplus" } });
+    expect((await b.next("room")).room.config).toEqual({ ...config, winPoints: 12, mode: "fastplus" });
+    a.drain("state"); b.drain("state");
+    a.send({ t: "start", seed: 6 });
+    expect((await b.next("state")).state).toMatchObject({ winPoints: 12, mode: "fastplus" });
+    a.close(); b.close();
+  });
+});
+
 describe("a bad request", () => {
   /** One raw request line, so nothing tidies the path on the way. Resolves to the status line. */
   const get = (port: number, path: string) => new Promise<string>((res, rej) => {

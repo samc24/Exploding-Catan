@@ -42,3 +42,14 @@ body.dragging .kc:hover{transform:none;box-shadow:0 4px 12px rgba(0,0,0,.45);z-i
 .kc{touch-action:none;cursor:grab}
 
 .actions .note.owed{color:var(--accent)}
+
+/* What to build, above the turn's buttons: the kinds possible now or, once a spot is armed, what is about to be built. */
+.actions.building{display:grid;grid-template-columns:repeat(4,auto)}
+.buildrow{grid-column:1/-1;display:flex;gap:6px;align-items:center;min-height:34px}
+.buildrow button{flex:1 1 0;display:flex;align-items:center;justify-content:center;gap:6px}
+.buildrow button.on{background:#2f5d3a;border-color:#4d8a5f}
+.buildrow .bpiece{width:18px;height:18px;flex:0 0 auto}
+.buildrow.arm button{flex:0 0 auto}
+.buildrow .what{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;line-height:1.25}
+.buildrow .what b{font-size:13px}
+.buildrow .what small{color:var(--dim);font-size:11.5px}

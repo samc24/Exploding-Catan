@@ -3,19 +3,19 @@
    ══════════════════════════════════════════════════════════════════════ */
 import { KITTEN, RES } from "./constants";
 import {
-  cur, feed, holds, log, player, refuse, removeCardById, spendCard, totalVP, turnPointer, updateLargestArmy,
+  cur, feed, freshTurnRecord, holds, log, player, refuse, removeCardById, spendCard, totalVP, turnPointer, updateLargestArmy,
   updateLongestRoad, type Ctx,
 } from "./state";
 import {
   canDefuseEntry, canNopeEntry, canNopeFor, canNopeNow, canNopeTurnNow, entryById, handoverActive, isRobberEntry,
-  logAction, nopeCancelsCard, notThisTurnsDoing, pileCancel, pileDrop, restoreAll, snapAll, turnOpenSnap,
-  turnStartSnap,
+  logAction, nopeCancelsCard, notThisTurnsDoing, pileCancel, pileDrop, restoreAll, snapAll, snapReaction,
+  turnOpenSnap, turnStartSnap,
 } from "./journal";
-import { advancePlayer, beginRobberMove, doRoll, settleAttackDue, stepSeven } from "./turn";
+import { advancePlayer, beginRobberMove, doRoll, nextRobberMove, settleAttackDue, stepSeven } from "./turn";
 import { clearImplodeClock, startTurnTimer } from "./clock";
 import { checkVictory } from "./victory";
 import { playResolved } from "./cards";
-import type { JournalEntry, Player, TurnPointer } from "./types";
+import { isSnapshot, type GameState, type JournalEntry, type Player, type TurnPointer } from "./types";
 
 /* ── a Noped turn ──────────────────────────────────────────────────── */
 /* A Noped turn is not merely rewound: everything its owner gained is DELETED
@@ -134,7 +134,7 @@ export function nopeWholeTurn(c: Ctx, ownerId: number, pid: number): void {
   const sameTurn = playing.id === pid;
   const wasWin = totalVP(s, victim) >= s.winPoints;
   // Snapshot BEFORE the card is spent, so a counter-Nope's re-charge finds it.
-  const snapBefore = snapAll(s);
+  const snapBefore = snapReaction(s);
   s.forcedNope = null;
   const spent = spendCard(c, noper, "nope");
   log(c, sameTurn
@@ -178,7 +178,8 @@ export function nopeEntry(c: Ctx, id: number, noperId: number): void {
   const turnBack = turnPointer(s);
 
   // Captured BEFORE the rewind: what a counter-Nope has to put back.
-  const undone = snapAll(s);
+  const undone = snapReaction(s);
+  const wasForced = !!s.forcedNope;
 
   // Rewind first, then spend the card — the entry's snapshot predates the Nope.
   restoreAll(s, e.snap);
@@ -209,14 +210,24 @@ export function nopeEntry(c: Ctx, id: number, noperId: number): void {
     if (back) back.answered = false;
   }
   s.select = null;
-  s.robberDue = [];
+  // A robber move queued behind the robbery is still owed; behind anything else the rewind took it.
+  if (!isRobberEntry(e)) s.robberDue = [];
   if (s.trade) tradeOff(c);
+  // This was the Nope they were forced to spend. Whether the win still stands is asked again below.
+  s.forcedNope = null;
 
   const noteEntry = logAction(c, `${noper.name} Nopes ${selfRoll ? "their own roll" : answering}`, "defend", {
     actor: noperId, snap: undone, nopeable: true, turnBack, spent, show: "nope",
     undid: { text: e.text, actor: e.actor, kind: e.kind },
   });
   log(c, selfRoll ? `${noper.name} Nopes their own roll.` : `${noper.name} Nopes: ${e.text}`);
+
+  if (isRobberEntry(e)) {
+    // WHICH card is never named to the table, here either.
+    const back = [e.target === null ? "" : `${s.players[e.target].name} gets the card back`, e.payload?.knight ? "the Knight does not count" : ""].filter(Boolean);
+    feed(c, `↺ The robber goes back${back.length ? ` — ${back.join(", and ")}` : ""}`, "defend");
+    log(c, `The robber goes back${back.length ? `; ${back.join(", and ")}` : ""}.`);
+  }
 
   // Noping a Defuse cancels the "no you": the original card is played again.
   if (e.redo) {
@@ -230,6 +241,11 @@ export function nopeEntry(c: Ctx, id: number, noperId: number): void {
 
   const handedBack = !!e.turnBack && (e.turnBack.cur !== s.cur || e.turnBack.turnCounter !== s.turnCounter);
   if (e.turnBack) restoreTurnPointer(c, e.turnBack);
+  // The reaction being undone had called off a robber move: it is owed again.
+  if (e.kind === "defend" && (e.turnBack || !lateTurn) && isSnapshot(e.snap) && e.snap.pick) {
+    s.select = structuredClone(e.snap.pick);
+    s.robberDue = e.snap.robberDue.map((m) => ({ ...m }));
+  }
 
   if (handedBack) {
     const back = s.players[s.cur];
@@ -246,6 +262,7 @@ export function nopeEntry(c: Ctx, id: number, noperId: number): void {
     }
   } else if (lateTurn) {
     // Answered after they had already left the table: the rewind is the whole punishment.
+    boardNotTurn(s, undone.skips);
   } else if (wasNoperTurn && !e.redo && !e.turnSafe) {
     // The card is cancelled. The turn is not.
     feed(c, `${victim.name}'s card is cancelled — their turn continues`, "defend");
@@ -260,12 +277,23 @@ export function nopeEntry(c: Ctx, id: number, noperId: number): void {
     feed(c, selfRoll ? `${victim.name} Nopes their own roll — throwing again` : `${victim.name} is Noped — the dice are thrown again`, "defend");
     log(c, selfRoll ? `${victim.name} Nopes their own roll and throws again.` : `${victim.name}'s roll is Noped — they roll again.`);
     doRoll(c);
+    if (wasForced) checkVictory(c);
     return;
   }
+  if (isRobberEntry(e)) nextRobberMove(c);
   if (s.seven) stepSeven(c);
   else settleAttackDue(c);
   // Undoing a Nope can put a WIN back on the table. Ask again.
-  if (e.kind === "defend") checkVictory(c);
+  if (e.kind === "defend" || wasForced) checkVictory(c);
+}
+
+/** After rewinding into a turn that has already ended: the board goes back, not the turn, so
+    what belongs to a turn in progress does not come back with it. */
+function boardNotTurn(s: GameState, skips: number[]): void {
+  s.turnRec = freshTurnRecord();
+  s.rolled = null;
+  s.extraTurn = false;
+  s.players.forEach((p, i) => { p.skipTokens = Math.min(p.skipTokens, skips[i]); });
 }
 
 /** Put the turn pointer back where a Nope found it. Only the counter-Nope path uses this. */
@@ -315,7 +343,7 @@ function defuseRobber(c: Ctx, e: JournalEntry, defuserId: number): void {
   const d = player(c, defuserId);
   const thief = s.players[e.actor];
   if (!thief || e.fromHex === undefined) refuse("that robbery cannot be answered");
-  const snapBefore = snapAll(s);
+  const snapBefore = snapReaction(s);
   const spent = spendCard(c, d, "defuse");
   e.answered = true;
   s.robber = e.fromHex;
@@ -346,10 +374,18 @@ export function defuseEntry(c: Ctx, id: number, defuserId: number): void {
   const key = card.key;
   // Journalled against the state before the ORIGINAL card, with the original
   // play recorded alongside: undo the Defuse and the card is simply played again.
-  const preCard = e.snap;
+  let preCard = e.snap;
   const redo = { card, actor: victimId, target: e.target, payload };
 
+  // Played in the turn that has just ended, and answered in the hand-over window.
+  const late = e.turn !== s.turnCounter;
+  const skips = s.players.map((p) => p.skipTokens);
+
   restoreAll(s, e.snap);
+  if (late) {
+    boardNotTurn(s, skips);
+    preCard = snapAll(s); // so a Nope on this Defuse does not bring the old turn back either
+  }
   pileDrop(s, s.journal.slice(idx + 1).map((x) => x.id));
   pileCancel(s, e.id);
   s.journal.splice(idx);
@@ -364,7 +400,7 @@ export function defuseEntry(c: Ctx, id: number, defuserId: number): void {
   if (back) s.discard.push(back);
 
   log(c, `${d.name} Defuses ${KITTEN[key].name}.`);
-  const answerable = { snap: preCard, redo, nopeable: true, spent };
+  const answerable = { snap: preCard, redo, nopeable: true, spent, late };
 
   // Alter the Future and Favor hand the card's power over: the defuser names their own.
   if (key === "alter") {

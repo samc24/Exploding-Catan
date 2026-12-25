@@ -132,6 +132,7 @@ function drawPile(s: GameState, view: number, now: number): void {
 
 export function clearTable(): void {
   clear($("seats")); clear($("board")); clear($("bottom")); clear($("panels")); clear($("dice")); clear($("pile")); clear($("deck")); clear($("ticker"));
+  clear($("feed")); clear($("dicepanel"));
   pileSig = ""; diceSig = "";
   $("modeTag").hidden = true;
   $("clock").hidden = true;

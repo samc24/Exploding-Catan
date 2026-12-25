@@ -90,6 +90,13 @@ post-mortems in the original README.
 * A Nope dropped on a log line (`nope {jid}`) strictly answers that line.
   Cancelling the turn in progress is a separate, explicit action
   (`nopeTurn`). The original silently turned one into the other.
+* A Noped robbery is undone, as the text says: the line's snapshot is the
+  board from before the robber moved, so the robber goes back, the same card
+  returns to the same hand, and a Knight Noped that way is spent and does not
+  count. A counter-Nope puts all of it back.
+* A card answered in the hand-over window rewinds the board, never the turn:
+  the next player starts with a clean turn record, and Noping their turn
+  touches nothing the finished turn did.
 * The forced Nope is served by the forced player sending `nopeTurn`; the
   engine will not accept anything else from the table until they do. A bot
   driver answers it immediately, as before.
@@ -108,7 +115,8 @@ src/
     events.ts    one action's events → flights, reveals, sounds, standings
     clocks.ts    the turn timer and the Imploding Kitten's banner, painted in
                  place; the local host clock
-    screen.ts    screen-local state (armed spot, viewed seat, open composer,
+    reset.ts     what the screen was in the middle of, forgotten between games
+    screen.ts    screen-local state (armed spot, picked kind, viewed seat, open composer,
                  the feed lines), the standing advice and passing hints, and
                  the one way to ask for a repaint
     focus.ts     which seat this screen is on (follows whoever owes an answer)
@@ -164,6 +172,12 @@ Three rules the screen keeps:
   Nope or Defuse with more than one thing to answer opens a chooser built
   from `answersFor`, which gives each choice a label and a sentence saying
   what it does.
+* **One kind of building at a time.** `ui/build.ts` works out what the seat
+  can build and where. With one kind possible its spots are lit; with more,
+  a row in the bottom bar asks which first, because a road's hit area lies
+  over the vertices it joins. An armed spot is confirmed by a second click
+  or by the row's button, which names the piece and its cost, and the render
+  drops a pick or an armed spot that is no longer on offer.
 
 What you can see happen is decoration layered over the state, never read
 back by the rules: reveals queue in the middle of the board (`ui/showcase`),
@@ -224,11 +238,15 @@ away and a bot plays it (the chair stays theirs, and coming back hands it
 straight back), while in the lobby the chair simply frees. Anybody with the
 code may take an empty chair, lobby or mid-game: their own first, else a
 never-sat bot, else an abandoned seat; a reconnect never takes a chair that
-was not already theirs. The room tells the table in `notice` messages (who
+was not already theirs. The host can end a game (`restart`, with `end` when
+it is still being played) and the room goes back to its lobby: same code,
+seats and bots, away seats freed, nothing written to the record book. The
+rules (`config`) are the host's to change there and every screen sees them
+change; the number of seats is fixed when the table is made. The room tells the table in `notice` messages (who
 sat down, who left, why there is no chair).
 
 `packages/protocol` is the whole contract: `hello`, `create`/`join`, `sit`,
-`bot`, `start`, `action`, `chat` one way; `room`, `state`, `refused`,
+`bot`, `config`, `start`, `restart`, `action`, `chat` one way; `room`, `state`, `refused`,
 `chat`, `notice` the other. One image (see `Dockerfile`) serves the web app and the
 WebSocket on one port.
 

@@ -98,6 +98,49 @@ await ben.waitForSelector("#board .hex", { timeout: 8000 });
 const benBack = await ben.locator("#seats .seat.me .pname .nm").textContent();
 console.log("Ben after reload views:", benBack.trim());
 if (!benBack.includes("Ben")) errors.push("Ben did not get his seat back after a reload");
+// ── new rules at the same table: only the host is offered it, it asks first, and everybody lands in the lobby in their own seat ──
+{
+  const menu = async (page) => { await page.click("#menuBtn"); const seen = await page.locator("#menuEnd").isVisible(); return seen; };
+  if (await menu(ben)) errors.push("a guest is offered to end the game");
+  await ben.click("#menuBtn");
+  // Ben is in the middle of something of his own when the game goes.
+  await ben.click("#menuBtn"); await ben.click("#rulesBtn");
+  if (!(await menu(ann))) errors.push("the host is not offered to end the game");
+  await ann.click("#menuEnd");
+  await ann.waitForSelector('#modal h2:has-text("End this game for everybody?")');
+  await ann.screenshot({ path: `${OUT}/online-05-end.png` });
+  await ann.click('#modal button:has-text("Keep playing")');
+  if (!(await ann.locator("#board .hex").count())) errors.push("Keep playing did not keep the game");
+  await ann.click("#menuBtn"); await ann.click("#menuEnd");
+  await ann.click('#modal button:has-text("End the game")');
+  for (const [p, name] of [[ann, "Ann"], [ben, "Ben"]]) {
+    await p.waitForSelector(`#modal h2:has-text("Table ${code}")`, { timeout: 4000 });
+    const at = await p.evaluate(() => ({ told: document.querySelector("#modal .warnbox")?.textContent ?? "", you: document.querySelector("#modal .seatrow.you")?.textContent ?? "", hexes: document.querySelectorAll("#board .hex").length, bar: document.querySelector("#bottom").textContent, panels: document.querySelector("#panels").childElementCount, log: document.querySelector("#feed").childElementCount, show: document.querySelector("#showcase").hidden }));
+    if (!/Ann ended the last game/.test(at.told)) errors.push(`${name} is not told what happened: "${at.told}"`);
+    if (!at.you.includes(name)) errors.push(`${name} lost their seat: "${at.you}"`);
+    if (at.hexes || at.bar || at.panels || at.log || !at.show) errors.push(`${name}'s screen still shows the old game: ${JSON.stringify(at)}`);
+  }
+  if ((await ann.locator("#modal .seatrow .tag:text-is('bot')").count()) !== 1) errors.push("the bot did not stay at the table");
+  if (await ben.locator("#modal .rules-edit").count()) errors.push("a guest can edit the rules");
+  await ann.locator('#modal .rules-edit button:has-text("Fast track +")').click();
+  await ben.waitForSelector('#modal .ruleline .changed:has-text("Fast track +")', { timeout: 3000 }).catch(() => errors.push("Ben did not see the opening change"));
+  await ann.locator('#modal .rules-edit button:has-text("8 VP")').click();
+  await ben.waitForSelector('#modal .ruleline .changed:has-text("play to 8")', { timeout: 3000 }).catch(() => errors.push("Ben did not see the target change"));
+  console.log("new rules on Ben's screen:", await ben.locator("#modal .ruleline").textContent());
+  await ann.waitForTimeout(150);
+  await ann.screenshot({ path: `${OUT}/online-06-rules-host.png` });
+  await ben.screenshot({ path: `${OUT}/online-06-rules-guest.png` });
+  await ann.click('#modal button:has-text("Start")');
+  for (const p of [ann, ben]) {
+    await p.waitForSelector("#board .hex", { timeout: 5000 });
+    if (await p.locator("#modal:not([hidden])").count()) errors.push("the lobby stayed open over the new game");
+  }
+  const tag = await ben.locator("#modeTag").textContent();
+  if (tag !== "Fast track +") errors.push(`the new game is not played by the new rules (${tag})`);
+  if (!(await ben.locator("#seats .seat.me .pname .nm").textContent()).includes("Ben")) errors.push("Ben is not in his seat in the new game");
+  console.log("new game at", code, "with", tag);
+}
+
 // The server forgets the table mid-game (a restart on the free host): the next reconnect comes
 // back with a fresh token, and the screen must say so and offer a new table, not refuse move by move.
 // (The dev build exposes the socket for this; against a production build the step is skipped.)

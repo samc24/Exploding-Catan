@@ -38,6 +38,8 @@ export interface RoomInfo {
   seats: SeatInfo[];
   started: boolean;
   over: boolean;
+  /** In the lobby: who ended the last game before it was won. */
+  endedBy?: string;
   /** The recipient may change settings, add bots and start. */
   host: boolean;
   /** The recipient"s seat, or null while watching. */
@@ -56,7 +58,8 @@ export type ClientMsg =
   | { t: "bot"; seat: number; on: boolean }
   | { t: "config"; config: Partial<RoomConfig> }
   | { t: "start"; seed?: number }
-  | { t: "restart" }
+  /** Back to the lobby, everybody still seated. `end` says a game in progress is to be given up for it. */
+  | { t: "restart"; end?: boolean }
   | { t: "action"; action: Action }
   | { t: "chat"; text: string }
   | { t: "emote"; emoji: string }

@@ -171,3 +171,94 @@ describe("sitting down mid-game", () => {
     room.stopTimers();
   });
 });
+
+describe("a new game at the same table", () => {
+  const rooms = (c: Inbox) => c.got.filter((m) => m.t === "room").map((m) => m.room);
+  /** Ann (host) and Ben with a bot between them, a clock running, mid-game. */
+  function playing() {
+    const ann = client("Ann"), ben = client("Ben");
+    const room = Room.create("TEST", ann, 3, { ...config, turnSeconds: 30 }, 1000, 1000);
+    room.setBot(1, true);
+    room.join(ben);
+    const results: unknown[] = [];
+    room.onResult = (r) => results.push(r);
+    room.start(1);
+    const s = room.state!;
+    s.phase = "main"; s.select = null; s.cur = 0; s.turnCounter = 5; s.setupIdx = 99;
+    s.turnTimerUntil = Date.now() + 30_000; s.turnTickAt = Date.now();
+    (room as unknown as { armTicks(): void }).armTicks();
+    ann.got.length = 0; ben.got.length = 0;
+    return { room, ann, ben, results };
+  }
+  it("a game in progress is only given up when that is what was asked for", () => {
+    const { room } = playing();
+    expect(() => room.restart()).toThrow(/not over/);
+    expect(room.state).not.toBeNull();
+    room.stopTimers();
+  });
+  it("goes back to the lobby: same code, same seats, the bot still in, everybody told who ended it, and no line in the record book", () => {
+    const { room, ann, ben, results } = playing();
+    const uids = room.seats.map((s) => s.uid);
+    room.restart("Ann");
+    expect(room.state).toBeNull();
+    expect(room.code).toBe("TEST");
+    expect(room.seats.map((s) => s.uid)).toEqual(uids);
+    expect(room.seats[1].bot).toBe(true);
+    for (const c of [ann, ben]) expect(rooms(c).at(-1)).toMatchObject({ started: false, over: false, endedBy: "Ann" });
+    expect(rooms(ben).at(-1)).toMatchObject({ seat: 2, host: false });
+    expect(results).toEqual([]);
+  });
+  it("stops the old game's bots and clocks, and refuses its moves", () => {
+    const { room, ann, ben } = playing();
+    room.restart("Ann");
+    ann.got.length = 0; ben.got.length = 0;
+    vi.advanceTimersByTime(60_000);
+    expect(ann.got).toEqual([]);
+    expect(ben.got).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(() => room.act("Ann", { type: "endTurn", seat: 0 })).toThrow(/no game/);
+  });
+  it("shows every guest a rule as it changes, and the next game is played by it", () => {
+    const { room, ben } = playing();
+    room.restart("Ann");
+    ben.got.length = 0;
+    room.setConfig({ mode: "fast" });
+    room.setConfig({ winPoints: 8 });
+    expect(rooms(ben).map((r) => [r.config.mode, r.config.winPoints, r.config.turnSeconds])).toEqual([["fast", 10, 30], ["fast", 8, 30]]);
+    room.start(2);
+    expect(room.state).toMatchObject({ mode: "fast", winPoints: 8, turnSeconds: 30, turnCounter: 0 });
+    expect(rooms(ben).at(-1)!.endedBy).toBeUndefined();
+    room.stopTimers();
+  });
+  it("a chair whose person had gone goes back to the table; one that only just dropped keeps its grace", () => {
+    const { room, ben } = playing();
+    room.disconnect("Ben");
+    vi.advanceTimersByTime(1100);
+    expect(room.seats[2].away).toBe(true);
+    room.restart("Ann");
+    expect(room.seats[2]).toEqual({ uid: null, name: null, bot: false });
+    // Back with the same code, the chair is still there to take.
+    room.join({ ...ben, connected: true }, false);
+    expect(room.seatOf("Ben")).toBe(2);
+    room.setBot(1, true);
+    room.start(3);
+    room.disconnect("Ben");
+    room.restart("Ann");
+    expect(room.seats[2].uid).toBe("Ben");
+    room.stopTimers();
+  });
+  it("ending a game that has just been won keeps its line in the book and blames nobody", () => {
+    const { room, ann, results } = playing();
+    room.state!.winPoints = 3;
+    room.state!.players[0].cards = [1, 2, 3].map((id) => ({ id, key: "vp" as const, flavor: null, boughtTurn: -1 }));
+    room.state!.vOwner[0] = 0;
+    room.state!.players[0].res = { ...ZERO, wood: 1, brick: 1 };
+    const eid = room.state!.eOwner.findIndex((_, e) => applyAction(room.state!, { type: "placeRoad", seat: 0, eid: e }, Date.now()).ok);
+    room.act("Ann", { type: "placeRoad", seat: 0, eid });
+    expect(results.length).toBe(1);
+    room.restart("Ann");
+    expect(results.length).toBe(1);
+    expect(rooms(ann).at(-1)!.endedBy).toBeUndefined();
+    room.stopTimers();
+  });
+});

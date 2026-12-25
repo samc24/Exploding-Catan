@@ -64,6 +64,8 @@ export class Room {
   onResult: ((rec: GameRecord) => void) | null = null;
   readonly botPace: number;
   readonly seatGraceMs: number;
+  /** Who gave up the last game, for the lobby to say. Null once the next one starts. */
+  private endedBy: string | null = null;
   private seed = 0;
   private graceTimers = new Map<string, NodeJS.Timeout>();
   private botTimer: NodeJS.Timeout | null = null;
@@ -311,6 +313,7 @@ export class Room {
       mode: this.config.mode, winPoints: this.config.winPoints, turnSeconds: this.config.turnSeconds, implodeRevealMs: IMPLODE_REVEAL_MS,
     };
     if (this.config.board !== "auto") cfg.board = this.config.board;
+    this.endedBy = null;
     this.state = createGame(cfg, seed);
     this.table = createTable(this.botSeats(), seed);
     this.taunts = createTauntMemory(seed ^ 0x5eed);
@@ -320,8 +323,13 @@ export class Room {
     this.scheduleBots(600);
     this.armTicks();
   }
-  restart(): void {
-    if (!this.state || this.state.phase !== "over") throw new Error("the game is not over");
+  /** Back to the lobby with everybody in their chairs, to change the rules and go again. A game still
+      being played is only given up by name (`endedBy`): it has no winner, so the record book never hears of it. */
+  restart(endedBy: string | null = null): void {
+    if (!this.state) throw new Error("there is no game to end");
+    const live = this.state.phase !== "over";
+    if (live && endedBy === null) throw new Error("the game is not over");
+    this.endedBy = live ? endedBy : null;
     this.state = null;
     // A new board does not count an away seat as a player: their chair goes back to the table.
     this.seats = this.seats.map((s) => (s.away ? { uid: null, name: null, bot: false } : s));
@@ -461,6 +469,7 @@ export class Room {
       })),
       started: !!this.state,
       over: !!this.state && this.state.phase === "over",
+      ...(this.endedBy !== null ? { endedBy: this.endedBy } : {}),
       host: this.isHost(forUid),
       seat,
     };

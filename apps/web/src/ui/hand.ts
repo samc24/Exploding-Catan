@@ -8,6 +8,8 @@ import { clear, h } from "./dom";
 import { cardArt, has, resArt } from "../media/art";
 import { Tap, tap } from "./tap";
 import { heldCard, heldRes } from "./fx";
+import { buildRow, type BuildCallbacks } from "./build";
+import type { BoardUI } from "./board";
 
 export interface HandCallbacks {
   roll(): void;
@@ -17,13 +19,15 @@ export interface HandCallbacks {
   trade(): void;
   card(card: Card): void;
   cancelSelect(): void;
+  build: BuildCallbacks;
   /** Reopen the final table after the game. */
   standings(): void;
 }
 
 let lastHtml = "";
 export function resetBottom(): void { lastHtml = ""; }
-export function drawBottom(root: HTMLElement, s: GameState, view: number, now: number, isBot: (pid: number) => boolean, cb: HandCallbacks, spectator = false): void {
+export function drawBottom(root: HTMLElement, s: GameState, view: number, now: number, isBot: (pid: number) => boolean, cb: HandCallbacks, ui: BoardUI): void {
+  const spectator = !!ui.spectator;
   const p = s.players[view];
   const mine = s.cur === view && !spectator;
 
@@ -109,6 +113,8 @@ export function drawBottom(root: HTMLElement, s: GameState, view: number, now: n
       actions.append(h("button", { class: "primary", disabled: !!why, title: why ?? "", onclick: cb.roll }, "Roll dice"));
     } else {
       const owed = owesAnswer(s);
+      const row = buildRow(s, view, ui.build, ui.armed, cb.build);
+      if (row) { actions.classList.add("building"); actions.append(row); }
       actions.append(
         h("button", { disabled: !canBuyCards(s, view), title: "Any 3 different resources buys a kitten card", onclick: cb.buy }, "Buy cards"),
         h("button", { disabled: owed || totalRes(p) === 0, onclick: cb.bank }, "Bank"),
