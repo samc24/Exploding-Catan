@@ -41,6 +41,7 @@ export function snapAll(s: GameState): Snapshot {
     seven: s.seven ? { actor: s.seven.actor, jid: s.seven.jid, queue: s.seven.queue.slice() } : null,
     robberDue: s.robberDue.map((m) => ({ ...m })),
     attackDue: s.attackDue.map((m) => ({ ...m })),
+    answered: s.journal.filter((e) => e.answered).map((e) => e.id),
     rec: {
       edges: s.turnRec.edges.slice(),
       verts: s.turnRec.verts.map((v) => ({ ...v })),
@@ -49,6 +50,14 @@ export function snapAll(s: GameState): Snapshot {
       gained: { ...s.turnRec.gained },
     },
   };
+}
+
+/** The board before a reaction. It remembers a robber move under way as well:
+    the reaction may call that move off, and undoing the reaction has to give it back. */
+export function snapReaction(s: GameState): Snapshot {
+  const snap = snapAll(s);
+  if (s.select && (s.select.kind === "robber" || s.select.kind === "victim")) snap.pick = structuredClone(s.select);
+  return snap;
 }
 
 /** Put the board back. The snapshots carry the board, not the clock: whose
@@ -83,6 +92,7 @@ export function restoreAll(s: GameState, snap: SnapshotOrRedacted | null): void 
   s.seven = x.seven ? { actor: x.seven.actor, jid: x.seven.jid, queue: x.seven.queue.slice() } : null;
   s.robberDue = x.robberDue.map((m) => ({ ...m }));
   s.attackDue = x.attackDue.map((m) => ({ ...m }));
+  if (x.answered) for (const e of s.journal) if (isRobberEntry(e)) e.answered = x.answered.includes(e.id);
   s.turnRec = {
     edges: x.rec.edges.slice(),
     verts: x.rec.verts.map((v) => ({ ...v })),
@@ -110,6 +120,7 @@ export interface LogOpts {
   wonBy?: number | null;
   notice?: boolean;
   nopeable?: boolean;
+  late?: boolean;
   /** A card to put on the pile that is not this entry's own: the Imploding Kitten. */
   pileCard?: Card | null;
   ms?: number;
@@ -144,6 +155,7 @@ export function logAction(c: Ctx, text: string, kind: EntryKind, opts: LogOpts =
     nopeable: opts.nopeable !== false,
     noped: false,
   };
+  if (opts.late) e.late = true;
   s.journal.push(e);
   pileAdd(s, e, opts.pileCard ?? null);
   while (s.journal.length > JOURNAL_KEEP) s.journal.shift();
@@ -222,7 +234,8 @@ export function entryById(s: GameState, jid: number): JournalEntry | undefined {
 /** May this entry still be answered? Any of the last NOPE_REACH lines, from
     the turn in progress or the one that just handed over. */
 export function canNopeEntry(s: GameState, e: JournalEntry | null | undefined, now: number): boolean {
-  if (!e || e.noped || !e.nopeable || !e.snap) return false;
+  // A Defused robbery is undone already; what is left to answer is the Defuse.
+  if (!e || e.noped || e.answered || !e.nopeable || !e.snap) return false;
   if (s.phase === "over" || s.phase.startsWith("setup")) return false;
   if (e.turn !== s.turnCounter && !(handoverActive(s, now) && e.turn === s.handoverTurn)) return false;
   const idx = s.journal.findIndex((x) => x.id === e.id);
@@ -332,8 +345,9 @@ export function turnStartSnap(s: GameState): Snapshot | null {
   let snap: Snapshot | null = null;
   for (const e of s.journal) {
     if (e.turn !== s.turnCounter) continue;
-    if (e.notice) continue;
+    if (e.notice || e.late) continue;
     if (e.nopeable === false) { snap = null; continue; }
+    if (e.show === "nope") continue; // its snapshot is the board it undid, not one this turn stood on
     if (!snap && isSnapshot(e.snap)) snap = e.snap;
   }
   return snap;
@@ -342,7 +356,7 @@ export function turnStartSnap(s: GameState): Snapshot | null {
 export function turnOpenSnap(s: GameState): Snapshot | null {
   for (const e of s.journal) {
     if (e.turn !== s.turnCounter) continue;
-    if (e.notice) continue;
+    if (e.notice || e.late || e.show === "nope") continue;
     if (isSnapshot(e.snap)) return e.snap;
   }
   return null;

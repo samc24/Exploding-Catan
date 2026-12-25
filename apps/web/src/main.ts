@@ -20,7 +20,7 @@ import { installKeys } from "./input/input";
 import { installDrag } from "./input/drag";
 import { installBoardView } from "./input/boardview";
 import { installEmoteTray, showEmote } from "./media/emotes";
-import { chatSeen, drawChat, net, resumeOnline, wireOnline } from "./app/online";
+import { chatSeen, drawChat, endGame, net, resumeOnline, wireOnline } from "./app/online";
 import { BOT_PACE, pokeTaunts, scheduleBots, stopBots } from "./app/bots-host";
 import { hasSavedGame, openNewGame, resumeLocal } from "./app/game";
 import { closeModal, openModal } from "./ui/dialogs";
@@ -130,7 +130,12 @@ installLayout();
 // The settings menu: things set once, out of the way of the things pressed mid-game.
 {
   const menu = $("menu"), btn = $("menuBtn");
-  btn.onclick = () => { menu.hidden = !menu.hidden; $("menuLeave").hidden = !store.get(); };
+  btn.onclick = () => {
+    menu.hidden = !menu.hidden;
+    $("menuLeave").hidden = !store.get();
+    $("menuEnd").hidden = !(net.online && net.room?.host && net.room.started && !net.room.over);
+  };
+  $("menuEnd").onclick = () => { menu.hidden = true; endGame(); };
   $("menuLeave").onclick = () => { menu.hidden = true; leaveGame(); };
   document.addEventListener("pointerdown", (ev) => { if (!menu.hidden && !menu.contains(ev.target as Node) && ev.target !== btn) menu.hidden = true; });
   // Motion (full / calm / off) and Tips, remembered per machine, as in JP's header.

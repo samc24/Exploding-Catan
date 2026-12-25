@@ -9,7 +9,8 @@ import { localBot, localHeard, stopBots } from "./bots-host";
 import { showEmote } from "../media/emotes";
 import { $, clear, h } from "../ui/dom";
 import { closeModal, modalOpen } from "../ui/dialogs";
-import { connectDialog, lobbyDialog, roomDialog } from "../net/lobby";
+import { connectDialog, endGameDialog, forgetLobby, lobbyDialog, roomDialog } from "../net/lobby";
+import { resetScreen } from "./reset";
 import { feed, hint, onNoGame, requestRender, ui } from "../state/screen";
 import { clock, setClockSource } from "../state/clock";
 import { setServerRecords } from "../state/records";
@@ -72,9 +73,15 @@ export function pickAvatar(seat: number, avatar: string): void {
   store.dispatch({ type: "setAvatar", seat, avatar });
 }
 
+/** The table: who sits where, the rules, and what the host can do about either. */
+export function showTable(room: RoomInfo): void { lobbyDialog(net, room, endGame); lobbyShowing = true; }
+/** The host calls the game off, once they have said they mean it. */
+export function endGame(): void { lobbyShowing = false; endGameDialog(net); }
+
 function backToTable(): void { if (net.connected && !net.room && !modalOpen()) roomDialog(net); }
 export const net = new Net({
   room(room: RoomInfo | null) {
+    if (!room || room.started) forgetLobby();
     if (!room) { if (lobbyShowing) { closeModal(); lobbyShowing = false; } goLocal(); if (net.connected) roomDialog(net); return; }
     stopBots();
     try { localStorage.setItem(ONLINE_KEY, "1"); } catch { /* fine */ }
@@ -83,9 +90,10 @@ export const net = new Net({
     net.requestRecords();
     if (!room.started || room.over) {
       // The table, open until the host starts. Redrawn on every change.
-      if (!room.over || !store.get() || lobbyShowing || !modalOpen()) { lobbyDialog(net, room); lobbyShowing = true; }
+      if (!room.over || !store.get() || lobbyShowing || !modalOpen()) showTable(room);
     } else if (lobbyShowing) { closeModal(); lobbyShowing = false; }
-    if (!room.started) store.clear();
+    // Back in the lobby: the last game goes, with everything this screen was in the middle of.
+    if (!room.started) { if (store.get()) resetScreen(); store.clear(); }
     requestRender();
   },
   state(s, events) { store.receive(s, events); },
@@ -107,7 +115,7 @@ export const net = new Net({
 /** The header button and the chat box. */
 export function wireOnline(): void {
   $("onlineBtn").onclick = () => {
-    if (net.online && net.room) { lobbyDialog(net, net.room); lobbyShowing = true; return; }
+    if (net.online && net.room) { showTable(net.room); return; }
     if (net.connected) { roomDialog(net); return; }
     connectDialog(net, () => roomDialog(net));
   };

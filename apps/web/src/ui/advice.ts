@@ -1,10 +1,11 @@
 /* The one line of standing advice for whoever is playing at this screen:
    what the table wants from them right now. Said on every repaint rather
    than shouted once, so nothing can wipe it. Nothing for a bot's turn. */
-import { COST, KITTEN, RES_NAME, type GameState, type Res } from "@exploding-catan/engine";
+import { COST, KITTEN, RES_NAME, type BuildKind, type GameState, type Res } from "@exploding-catan/engine";
 import { Tap, tap } from "./tap";
+import { buildKind, buildKinds, buildSpots } from "./build";
 
-export function adviceFor(s: GameState, view: number, armed: { kind: string; id: number } | null, isBot: (pid: number) => boolean): string | null {
+export function adviceFor(s: GameState, view: number, armed: { kind: string; id: number } | null, build: BuildKind | null, isBot: (pid: number) => boolean): string | null {
   if (isBot(view) || s.phase === "over") return null;
   const sel = s.select;
   const ours = (sel && "actor" in sel) ? sel.actor === view : s.cur === view;
@@ -28,5 +29,7 @@ export function adviceFor(s: GameState, view: number, armed: { kind: string; id:
   }
   if (s.phase.startsWith("setup")) return `Place your ${sel && sel.kind === "road" ? "road" : "settlement"} — ${tap} a highlighted spot.`;
   if (s.phase === "roll") return "Roll the dice to begin your turn.";
+  const spots = buildSpots(s, view);
+  if (!buildKind(spots, build) && buildKinds(spots).length) return "You can build: pick what, below, and the board shows where.";
   return null;
 }

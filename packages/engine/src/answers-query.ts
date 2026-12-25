@@ -57,7 +57,7 @@ function answerEffect(s: GameState, e: JournalEntry, me: number, key: "nope" | "
   if (isRobberEntry(e)) {
     return key === "defuse"
       ? `The robber goes back where it was and the stolen card returns. Then you move the robber yourself and rob whoever is there.`
-      : `The robbery is undone: the robber goes back and the card returns.`;
+      : `The robbery is undone: the robber goes back and the card returns.${e.payload?.knight ? " The Knight is spent and does not count toward Largest Army." : ""}`;
   }
   if (e.kind === "defend") {
     const answered = e.spent && e.spent.key === "defuse" ? "Defuse" : "Nope";

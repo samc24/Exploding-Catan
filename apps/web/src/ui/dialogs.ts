@@ -20,4 +20,6 @@ export function closeModal(): void {
   clear(m);
   document.body.classList.remove("hasmodal");
 }
+/** The dialog on show, if there is one. */
+export function modalBox(): HTMLElement | null { return $("modal").querySelector<HTMLElement>(".box"); }
 export function modalOpen(): boolean { return !$("modal").hidden; }

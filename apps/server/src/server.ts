@@ -136,7 +136,7 @@ export function startServer(opts: ServerOptions = {}) {
           case "bot": room.requireHost(s.uid); room.setBot(msg.seat, msg.on); return;
           case "config": room.requireHost(s.uid); room.setConfig(msg.config); return;
           case "start": room.requireHost(s.uid); room.start(opts.allowClientSeed ? msg.seed : undefined); return;
-          case "restart": room.requireHost(s.uid); room.restart(); return;
+          case "restart": room.requireHost(s.uid); room.restart(msg.end === true ? s.name : null); return;
           case "chat": room.chat(s.uid, msg.text); return;
           case "emote": room.emote(s.uid, msg.emoji); return;
           case "records": send({ t: "records", list: recordsFor(room) }); return;

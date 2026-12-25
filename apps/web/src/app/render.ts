@@ -5,17 +5,19 @@
    events into flights, reveals and sounds; clocks.ts repaints a tick that
    moved nothing but the clocks in place.
    ══════════════════════════════════════════════════════════════════════ */
+import { UPRIGHT_PHONE } from "./layout";
 import { store } from "../state/store";
 import { clock, isBot, net } from "./online";
 import { viewSeat, waitingOn } from "./focus";
 import { act, advice, feed, panelCb, setManualSeat, ui } from "../state/screen";
 import { paintImplodeClock, scheduleTicks } from "./clocks";
 import { adviceFor } from "../ui/advice";
-import { boardCb, onCard, onEntry } from "../input/input";
+import { boardCb, buildCb, onCard, onEntry } from "../input/input";
 import { paintBubbles } from "../media/emotes";
-import { openNewGame } from "./game";
+import { anotherGame } from "./game";
 import { $, h } from "../ui/dom";
 import { drawBoard } from "../ui/board";
+import { armedStands, buildKinds, buildSpots } from "../ui/build";
 import { drawSeats } from "../ui/seats";
 import { canBuyCards, drawBottom } from "../ui/hand";
 import { drawPanels } from "../ui/panels";
@@ -37,10 +39,13 @@ export function render(): void {
   const s = store.get();
   const now = clock();
   panelCb.now = now;
-  if (!s) { clearTable(); return; }
+  if (!s) { clearTable(); lastPlaying = ""; document.body.classList.remove("picking"); advice(null); return; }
   const view = viewSeat(s);
-  if (view !== ui.seat) { ui.armed = null; panelCb.composer = null; panelCb.scratch = {}; }
+  if (view !== ui.seat) { ui.armed = null; ui.build = null; panelCb.composer = null; panelCb.scratch = {}; }
   ui.seat = view;
+  // Nothing stays picked or armed past the moment it was offered: not into the next turn, not under a card.
+  if (ui.build && !buildKinds(buildSpots(s, view)).includes(ui.build)) ui.build = null;
+  if (ui.armed && !armedStands(s, view, ui.build, ui.armed)) ui.armed = null;
 
   dropHoldsFor(s);
   drawSeats($("seats"), s, view, isBot, (pid) => {
@@ -55,7 +60,7 @@ export function render(): void {
   // board you can still click is a board you can still misclick. Only on the chooser's screen.
   const sel = s.select;
   document.body.classList.toggle("picking", !!sel && sel.kind === "seat" && sel.actor === view && !ui.spectator);
-  advice(ui.spectator ? null : adviceFor(s, view, ui.armed, isBot));
+  advice(ui.spectator ? null : adviceFor(s, view, ui.armed, ui.build, isBot));
   // A card leaves the hand the moment it is played, and turns over in the middle while it waits on its aim.
   const playing = sel && "actor" in sel && (sel.kind === "seat" || (sel.kind === "alter" && sel.purpose.kind === "play")) ? sel : null;
   const playingId = playing ? (playing.kind === "seat" ? playing.cardId : playing.kind === "alter" && playing.purpose.kind === "play" ? playing.purpose.cardId : -1) : -1;
@@ -74,8 +79,9 @@ export function render(): void {
     trade: () => { panelCb.composer = panelCb.composer === "trade" ? null : "trade"; render(); },
     card: onCard,
     cancelSelect: () => act({ type: "cancelSelect", seat: view }),
-    standings: () => standings(s, () => openNewGame(true)),
-  }, !!ui.spectator);
+    build: buildCb,
+    standings: () => standings(s, anotherGame),
+  }, ui);
   drawPanels($("panels"), s, view, panelCb);
   drawFeed($("feed"), s, feed, view, now, onEntry);
   drawTicker($("ticker"), s, feed, fitTicker());
@@ -103,7 +109,6 @@ export function render(): void {
    the top of its room and the last log lines take what is left below it:
    as many as fit (see the ticker in style.css for the line height), none
    when fewer than two would. Elsewhere the ticker is not shown at all. */
-const UPRIGHT_PHONE = "(max-width:800px) and (orientation:portrait)";
 const TICKER_LINE_PX = 17, TICKER_MAX = 6;
 function fitTicker(): number {
   const svg = $("board") as unknown as SVGSVGElement;

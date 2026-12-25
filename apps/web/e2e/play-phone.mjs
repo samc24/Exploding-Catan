@@ -2,7 +2,7 @@
    on a phone in the original game are driven by taps: a bank trade and a
    player trade, start to finish. Also checks the layout holds: one header
    row, the composer as a sheet inside the screen, the hand a strip. */
-import { launch, startLocal, playSetup, settle, state, finish, OUT } from "./lib.mjs";
+import { launch, startLocal, playSetup, settle, state, reloadInto, finish, OUT } from "./lib.mjs";
 
 const { browser, page, errors } = await launch("phone", { width: 390, height: 844 }, { touch: true });
 const RES = ["wood", "brick", "sheep", "wheat", "ore"];
@@ -91,6 +91,54 @@ else {
     if (mineAfter !== mineBefore + 1) fail(`player trade did not land: ${want} ${mineBefore} -> ${mineAfter}`);
     else console.log(`player trade: ${give} for ${want} with ${partner.name}`);
   }
+}
+
+// ── building by thumb: pick a kind, tap a spot, and the bar says what the second tap does ──
+const build = () => page.evaluate(() => {
+  const r = (sel) => { const e = document.querySelector(sel); if (!e || !e.getClientRects().length) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, r: b.right, b: b.bottom }; };
+  const row = r("#bottom .buildrow"), small = [...document.querySelectorAll("#bottom .buildrow button")].filter((b) => b.getBoundingClientRect().height < 34 || b.scrollWidth > b.clientWidth + 1).length;
+  const covers = row ? ["#boardArea", "#dice", "#piles", "#feed", "#ticker", "#seats"].filter((sel) => { const o = r(sel); return o && row.x < o.r - 1 && o.x < row.r - 1 && row.y < o.b - 1 && o.y < row.b - 1; }) : [];
+  return { row, small, covers, w: innerWidth, h: innerHeight, circles: document.querySelectorAll("#board circle.spot").length, roads: document.querySelectorAll("#board .spot.road").length };
+});
+const checkRow = (b, where) => {
+  if (!b.row) { fail(`${where}: no build picker`); return; }
+  if (b.row.x < 0 || b.row.r > b.w + 0.5 || b.row.b > b.h + 0.5) fail(`${where}: the build picker is off screen: ${JSON.stringify(b.row)}`);
+  if (b.covers.length) fail(`${where}: the build picker covers ${b.covers.join(", ")}`);
+  if (b.small) fail(`${where}: ${b.small} build button(s) too small for a thumb or cut off`);
+};
+{
+  await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem("exploding-catan:game"));
+    s.phase = "main"; s.select = null; s.seven = null; s.attackDue = []; s.robberDue = []; s.trade = null; s.forcedNope = null;
+    s.players[s.cur].res = { wood: 2, brick: 2, sheep: 1, wheat: 3, ore: 3 };
+    localStorage.setItem("exploding-catan:game", JSON.stringify(s));
+  });
+  await reloadInto(page); await page.waitForTimeout(300);
+  let b = await build();
+  checkRow(b, "upright");
+  if (b.circles || b.roads) fail("upright: spots are lit before a kind is picked");
+  await page.screenshot({ path: OUT + "phone-build-pick.png" });
+  await page.locator('#bottom .buildrow button:has-text("City")').tap(); await page.waitForTimeout(100);
+  const before = await state(page), who = before.cur;
+  const spot = await page.locator("#board circle.spot").first().boundingBox();
+  const at = [spot.x + spot.width / 2, spot.y + spot.height / 2];
+  await page.touchscreen.tap(...at); await page.waitForTimeout(150);
+  b = await build(); checkRow(b, "upright, armed");
+  if (!/Build a city\?.*2 Wheat, 3 Ore/.test((await page.locator("#bottom .buildrow").textContent()) || "")) fail("upright: the confirm does not say what is built and what it costs");
+  await page.screenshot({ path: OUT + "phone-build-confirm.png" });
+  await page.setViewportSize({ width: 844, height: 390 }); await page.waitForTimeout(400);
+  b = await build(); checkRow(b, "landscape, armed");
+  await page.screenshot({ path: OUT + "phone-landscape-build-confirm.png" });
+  await page.locator('#bottom .buildrow button:has-text("Cancel")').tap(); await page.waitForTimeout(100);
+  b = await build(); checkRow(b, "landscape");
+  if (!b.circles || b.roads) fail("landscape: Cancel did not keep the picked kind lit");
+  await page.screenshot({ path: OUT + "phone-landscape-build-pick.png" });
+  await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(400);
+  const again = await page.locator("#board circle.spot").first().boundingBox();
+  for (let i = 0; i < 2; i++) { await page.touchscreen.tap(again.x + again.width / 2, again.y + again.height / 2); await page.waitForTimeout(250); }
+  const after = await state(page);
+  console.log(`two taps on a city: cities ${before.players[who].cities} -> ${after.players[who].cities}, roads ${before.players[who].roads} -> ${after.players[who].roads}`);
+  if (after.players[who].cities !== before.players[who].cities + 1 || after.players[who].roads !== before.players[who].roads) fail("two taps on a city's spot did not build the city");
 }
 
 // ── the drawer and the hand strip ──

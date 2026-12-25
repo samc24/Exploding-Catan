@@ -1,13 +1,14 @@
 /* ══════════════════════════════════════════════════════════════════════
    INPUT — what a click on the board, a card or a log line means
    ══════════════════════════════════════════════════════════════════════ */
-import { KITTEN, answersFor, type Card, type GameState, type JournalEntry } from "@exploding-catan/engine";
+import { KITTEN, answersFor, type BuildKind, type Card, type GameState, type JournalEntry } from "@exploding-catan/engine";
 import { store } from "../state/store";
 import { clock } from "../state/clock";
 import { act, hint, panelCb, requestRender, ui } from "../state/screen";
 import { $, h } from "../ui/dom";
 import { closeModal, modalOpen, openModal } from "../ui/dialogs";
 import type { BoardCallbacks } from "../ui/board";
+import { buildKind, buildKinds, buildSpots, type BuildCallbacks } from "../ui/build";
 import { pileShownJid } from "../ui/table";
 import { cancelDrag, dragging } from "./drag";
 import { closePegs } from "../ui/column";
@@ -20,12 +21,29 @@ function armOr(kind: string, id: number, go: () => void): void {
   sfx("arm");
   requestRender();
 }
+/** The kind the board is lit for right now. */
+const lit = (): BuildKind | null => buildKind(buildSpots(store.get()!, ui.seat), ui.build);
+function build(kind: BuildKind, id: number): void {
+  const seat = ui.seat;
+  act(kind === "road" ? { type: "placeRoad", seat, eid: id } : { type: kind === "city" ? "placeCity" : "placeSettlement", seat, vid: id });
+}
+/** The build row in the bottom bar. Its button is the second click of the confirm, said in words. */
+export const buildCb: BuildCallbacks = {
+  pick(kind) { ui.build = ui.build === kind ? null : kind; ui.armed = null; requestRender(); },
+  confirm() {
+    const a = ui.armed, kind = lit();
+    if (!a || a.kind !== kind) return;
+    ui.armed = null;
+    build(kind, a.id);
+  },
+  cancel() { ui.armed = null; requestRender(); },
+};
 export const boardCb: BoardCallbacks = {
   vertex(vid) {
     const s = store.get()!, me = ui.seat;
     if (s.phase.startsWith("setup")) { armOr("free", vid, () => act({ type: "placeSettlement", seat: me, vid })); return; }
-    const city = s.vOwner[vid] === me && s.vType[vid] === "settlement";
-    armOr(city ? "city" : "settlement", vid, () => act({ type: city ? "placeCity" : "placeSettlement", seat: me, vid }));
+    const kind = lit();
+    if (kind) armOr(kind, vid, () => build(kind, vid));
   },
   edge(eid) {
     const s = store.get()!, me = ui.seat;
@@ -41,7 +59,9 @@ export const boardCb: BoardCallbacks = {
       armOr("alterb", hid, () => act({ type: "pickHex", seat: me, hid }));
       return;
     }
-    if (ui.armed) { ui.armed = null; requestRender(); }
+    if (ui.armed) { ui.armed = null; requestRender(); return; }
+    // Straight to the board, as it used to be, with nothing lit: say where the choice is.
+    if (!ui.spectator && !lit() && buildKinds(buildSpots(s, me)).length) hint("Pick what to build first: the buttons are at the bottom.");
   },
 };
 
@@ -123,6 +143,7 @@ export function installKeys(): void {
     if (modalOpen()) { closeModal(); return; }
     if (ui.armed) { ui.armed = null; requestRender(); return; }
     if (panelCb.composer) { panelCb.composer = null; requestRender(); return; }
+    if (ui.build) { ui.build = null; requestRender(); return; }
     const s = store.get();
     if (s && s.select && (s.select.kind === "seat" || (s.select.kind === "alter" && s.select.purpose.kind === "play"))) act({ type: "cancelSelect", seat: ui.seat });
   });

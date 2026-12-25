@@ -176,7 +176,8 @@ export class Net {
   bot(seat: number, on: boolean): void { this.send({ t: "bot", seat, on }); }
   config(config: Partial<RoomConfig>): void { this.send({ t: "config", config }); }
   start(): void { this.send({ t: "start" }); }
-  restart(): void { this.send({ t: "restart" }); }
+  /** Back to the lobby at this table. `end` gives up a game that is still being played. */
+  restart(end = false): void { this.send({ t: "restart", ...(end ? { end } : {}) }); }
   leave(): void { this.send({ t: "leave" }); this.room = null; this.seat = null; }
   action(action: Action): void { this.send({ t: "action", action }); }
   chat(text: string): void { this.send({ t: "chat", text }); }

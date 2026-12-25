@@ -12,7 +12,7 @@ import { clock, isBot, net, peopleAt } from "./online";
 import { noteLocalResult, records } from "../state/records";
 import { viewSeat } from "./focus";
 import { feed } from "../state/screen";
-import { openNewGame } from "./game";
+import { anotherGame } from "./game";
 import { afterShowcase, showcase } from "../ui/showcase";
 import { standings } from "../ui/standings";
 import { playEvents } from "../ui/fx";
@@ -39,7 +39,7 @@ export function onEvents(s: GameState, events: GameEvent[]): void {
       sfx("win");
       // A local table writes its own line; online the server has written it and sends the book.
       if (!net.online) noteLocalResult(s, isBot);
-      afterShowcase(() => { const cur = store.get(); if (cur) standings(cur, () => openNewGame(true), records(net.online), peopleAt(cur)); }, 10000);
+      afterShowcase(() => { const cur = store.get(); if (cur?.phase === "over") standings(cur, anotherGame, records(net.online), peopleAt(cur)); }, 10000);
     }
   }
   // A roll that was not a seven has no showcase; the dice still clatter.

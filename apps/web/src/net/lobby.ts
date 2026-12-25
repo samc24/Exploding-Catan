@@ -3,7 +3,7 @@ import { MODES, PLAYER_COLORS, type Mode, type BoardKey } from "@exploding-catan
 import { NAME_MAX, type RoomConfig, type RoomInfo } from "@exploding-catan/protocol";
 import { h } from "../ui/dom";
 import { seg } from "../ui/controls";
-import { closeModal, openModal } from "../ui/dialogs";
+import { closeModal, modalBox, openModal } from "../ui/dialogs";
 import { avatarGrid, portrait } from "../ui/avatars";
 import { Net } from "./net";
 import { records } from "../state/records";
@@ -78,6 +78,37 @@ export function connectDialog(net: Net, onConnected: () => void): void {
   nameIn.focus();
 }
 
+/** The rules a table is played by, as rows of buttons. `set` is told the one that changed. */
+function rulesRows(cfg: RoomConfig, set: (change: Partial<RoomConfig>) => void): HTMLElement[] {
+  // A value from outside the usual ones is still shown as what it is.
+  const among = (usual: number[], v: number) => (usual.includes(v) ? usual : [...usual, v].sort((a, b) => a - b));
+  return [
+    h("label", null, "Opening ", seg((Object.keys(MODES) as Mode[]).map((m) => ({ v: m, label: MODES[m].name, title: MODES[m].blurb })), () => cfg.mode, (v) => set({ mode: v }))),
+    h("label", null, "Board ", seg(BOARDS, () => cfg.board, (v) => set({ board: v }))),
+    h("label", null, "Play to ", seg(among([8, 10, 12, 15], cfg.winPoints).map((n) => ({ v: String(n), label: n + " VP" })), () => String(cfg.winPoints), (v) => set({ winPoints: Number(v) }))),
+    h("label", null, "Turn clock ", seg(among([0, 30, 45, 60, 90], cfg.turnSeconds).map((n) => ({ v: String(n), label: n ? n + "s" : "off" })), () => String(cfg.turnSeconds), (v) => set({ turnSeconds: Number(v) }))),
+  ];
+}
+const BOARDS: { v: BoardKey | "auto"; label: string }[] = [{ v: "auto", label: "Auto" }, { v: "small", label: "Base" }, { v: "large", label: "Extension" }];
+/* The rules in words, for the people who cannot change them. What the host has changed since this lobby
+   opened is lit, so a new rule is seen arriving rather than found out about later. */
+let rulesWere: RoomConfig | null = null;
+function rulesLine(cfg: RoomConfig): HTMLElement {
+  rulesWere ??= cfg;
+  const was = rulesWere;
+  const part = (key: keyof RoomConfig, text: string) => (cfg[key] === was[key] ? h("span", null, text) : h("b", { class: "changed" }, text));
+  return h("p", { class: "ruleline" },
+    part("mode", MODES[cfg.mode].name), " · ", part("board", `${BOARDS.find((b) => b.v === cfg.board)!.label} board`), " · ",
+    part("winPoints", `play to ${cfg.winPoints}`), " · ", part("turnSeconds", cfg.turnSeconds ? `${cfg.turnSeconds}s turns` : "no clock"));
+}
+
+/** The host gives up a game that is still being played. Asked first: it is everybody's game. */
+export function endGameDialog(net: Net): void {
+  openModal("End this game for everybody?", h("p", { style: { margin: 0, color: "var(--dim)" } },
+    "The game stops here: nobody wins it, and it does not go in the record book. Everybody goes back to the lobby in the same seat, with the same room code, and you can change the rules before you start again. Somebody who has been gone for a while gives up their seat."),
+    [{ label: "Keep playing", fn: closeModal }, { label: "End the game", cls: "warn", fn: () => { closeModal(); net.restart(true); } }]);
+}
+
 /** Step two: a table to sit at. */
 export function roomDialog(net: Net): void {
   const codeIn = h("input", { type: "text", maxlength: "4", placeholder: "CODE", style: { width: "90px", textTransform: "uppercase", letterSpacing: "3px", fontWeight: "700" } });
@@ -89,10 +120,7 @@ export function roomDialog(net: Net): void {
     h("hr", { style: { border: "0", borderTop: "1px solid var(--line)", margin: "14px 0" } }),
     h("h4", { style: { margin: "0 0 6px" } }, "Host a table"),
     h("label", null, "Seats ", seg([2, 3, 4, 5, 6].map((n) => ({ v: String(n), label: String(n) })), () => String(seats), (v) => { seats = Number(v); })),
-    h("label", null, "Opening ", seg((Object.keys(MODES) as Mode[]).map((m) => ({ v: m, label: MODES[m].name, title: MODES[m].blurb })), () => cfg.mode, (v) => { cfg.mode = v; })),
-    h("label", null, "Board ", seg([{ v: "auto", label: "Auto" }, { v: "small", label: "Base" }, { v: "large", label: "Extension" }] as { v: BoardKey | "auto"; label: string }[], () => cfg.board, (v) => { cfg.board = v; })),
-    h("label", null, "Play to ", seg([8, 10, 12, 15].map((n) => ({ v: String(n), label: n + " VP" })), () => String(cfg.winPoints), (v) => { cfg.winPoints = Number(v); })),
-    h("label", null, "Turn clock ", seg([0, 30, 45, 60, 90].map((n) => ({ v: String(n), label: n ? n + "s" : "off" })), () => String(cfg.turnSeconds), (v) => { cfg.turnSeconds = Number(v); })),
+    rulesRows(cfg, (change) => { Object.assign(cfg, change); }),
   );
   openModal(`Online as ${net.name}`, body, [
     { label: "Disconnect", fn: () => { closeModal(); net.disconnect(); } },
@@ -101,10 +129,13 @@ export function roomDialog(net: Net): void {
   codeIn.focus();
 }
 
-/** The table before the game starts (and after it ends): who sits where. */
-export function lobbyDialog(net: Net, room: RoomInfo): void { lobbyDialogWith(net, room, false); }
-function lobbyDialogWith(net: Net, room: RoomInfo, pickingNow: boolean): void {
-  let picking = pickingNow;
+/** The portrait picker is out. Kept across a redraw: the host trying out rules must not shut it on a guest. */
+let picking = false;
+/** The lobby is behind us: the next one starts from the rules it opens with. */
+export function forgetLobby(): void { rulesWere = null; picking = false; }
+/** The table before the game starts (and after it ends): who sits where, and by what rules. */
+export function lobbyDialog(net: Net, room: RoomInfo, endGame: () => void): void {
+  const playing = room.started && !room.over;
   const seatRows = room.seats.map((s) => {
     const label = s.away ? h("span", null, "⌛ ", s.name ?? "?", h("i", { style: { color: "var(--dim)", fontWeight: 400 } }, " — left; a bot is playing it"))
       : s.bot ? (s.name ?? "bot") : s.name ? (s.connected ? "" : "⌛ ") + s.name : h("i", { style: { color: "var(--dim)" } }, "empty seat");
@@ -122,22 +153,30 @@ function lobbyDialogWith(net: Net, room: RoomInfo, pickingNow: boolean): void {
   });
   const empty = room.seats.filter((s) => !s.taken).length;
   const me = room.seats.find((s) => s.you);
-  const redraw = () => lobbyDialogWith(net, room, picking);
-  const body = h("div", null,
+  const redraw = () => lobbyDialog(net, room, endGame);
+  const body = h("div", { dataset: { lobby: room.code } },
+    room.endedBy !== undefined ? h("div", { class: "warnbox", style: { marginBottom: "10px" } }, h("b", null, `${room.endedBy} ended the last game.`), " Nobody won it, and it is not in the record book. The code and the seats are the same.") : null,
     h("p", { class: "sub", style: { color: "var(--dim)", margin: "0 0 8px" } }, "Read the code out to everyone. They press Play online, then Join."),
     h("div", { class: "roomcode", style: { userSelect: "text" } }, room.code),
     seatRows,
     (() => { const line = lineupLine(records(true), room.seats.filter((s) => s.taken && (!s.bot || s.away) && s.name).map((s) => s.name!)); return line ? h("p", { class: "sub book", style: { color: "var(--dim)", margin: "6px 0 0" } }, line) : null; })(),
     picking && me ? h("div", { class: "pickwrap" }, h("p", { class: "sub" }, "Your portrait"), avatarGrid(me.avatar, (a) => { net.preferAvatar(a); picking = false; })) : null,
-    h("p", { style: { color: "var(--dim)", fontSize: "12px", marginTop: "10px" } },
-      `${MODES[room.config.mode].name} · play to ${room.config.winPoints} · ${room.config.turnSeconds ? room.config.turnSeconds + "s turns" : "no clock"}`,
-      room.over ? " · the game is over" : "",
-      !room.host && !room.over ? " · waiting for the host to start" : ""),
+    h("h4", { class: "rulehead" }, "Rules"),
+    room.host && !room.started ? h("div", { class: "rules-edit" }, rulesRows(room.config, (change) => net.config(change))) : rulesLine(room.config),
+    room.started && !room.over ? null : h("p", { style: { color: "var(--dim)", fontSize: "12px", margin: "4px 0 0" } },
+      room.over ? (room.host ? "The game is over. A new game keeps this table and its code, and lets you change the rules first." : "The game is over. The host can start another at this table.")
+        : room.host ? "Everybody at the table sees a change as you make it." : "Waiting for the host to start."),
   );
+  // Redrawn on every change at the table: whoever had scrolled down to the rules stays there.
+  const old = modalBox(), at = old?.querySelector("[data-lobby]") ? old.scrollTop : 0;
   openModal("Table " + room.code, body, [
     { label: "Leave", fn: () => { closeModal(); net.leave(); } },
     ...(room.seat !== null ? [{ label: "Stand up", fn: () => net.stand() }] : []),
     ...(room.host && room.over ? [{ label: "New game at this table", cls: "primary", fn: () => net.restart() }] : []),
-    ...(room.host && !room.over ? [{ label: empty ? `Start (${empty} empty)` : "Start", cls: "primary", disabled: empty > 0, fn: () => net.start() }] : []),
+    ...(playing ? [{ label: "Back to the game", fn: closeModal }] : []),
+    ...(room.host && playing ? [{ label: "End game, new rules…", cls: "warn", fn: endGame }] : []),
+    ...(room.host && !room.started ? [{ label: empty ? `Start (${empty} empty)` : "Start", cls: "primary", disabled: empty > 0, fn: () => net.start() }] : []),
   ]);
+  const box = modalBox();
+  if (box) box.scrollTop = at;
 }

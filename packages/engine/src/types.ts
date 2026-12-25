@@ -125,6 +125,10 @@ export interface Snapshot {
   seven: SevenState | null;
   robberDue: RobberMove[];
   attackDue: AttackDue[];
+  /** The robberies on the record that a Defuse had answered, by entry id. */
+  answered?: number[];
+  /** A robber move somebody was in the middle of. Kept by the reactions, for the Nope that undoes them. */
+  pick?: Select;
   rec: TurnRecord;
 }
 /** What a snapshot looks like from another seat: present, so the line is still
@@ -176,6 +180,8 @@ export interface CardPayload {
   hexes?: [number, number];
   want?: Bundle;
   robber?: boolean;
+  /** The robber move came off a Knight. */
+  knight?: boolean;
   hex?: number;
   sum?: number;
 }
@@ -203,6 +209,8 @@ export interface JournalEntry {
   notice: boolean;
   nopeable: boolean;
   noped: boolean;
+  /** Answers a card from the turn before: no part of the turn it was said in. */
+  late?: boolean;
   /** A robbery that has been Defused by somebody on the hex. */
   answered?: boolean;
   /** The robbery this Defuse answered, so a Noped Defuse can reopen it. */
