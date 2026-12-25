@@ -199,4 +199,19 @@ await page.click('#modal button:has-text("Leave")'); await page.waitForTimeout(3
 const left = await page.evaluate(() => ({ saved: localStorage.getItem("exploding-catan:game"), landing: !document.querySelector("#landing").hidden, cont: !!document.querySelector('#landing .way.resume') }));
 console.log("after leaving:", JSON.stringify(left));
 if (left.saved !== null || !left.landing || left.cont) errors.push("leaving did not clear the game and return to the landing");
+
+// The front door does not wait for the art: with every picture held back it is up and usable, and they land in place.
+{
+  let release, held = 0;
+  const gate = new Promise((r) => { release = r; });
+  await page.route("**/art/**", async (route) => { held++; await gate; await route.continue(); });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  const up = await page.locator('#landing .way:has-text("Pass and play")').waitFor({ timeout: 3000 }).then(() => true).catch(() => false);
+  const before = up ? await page.locator("#landing .fcard").first().textContent() : "";
+  if (!up || before !== "nope") errors.push(`the landing waited for the art (up: ${up}, first card says "${before}")`);
+  console.log("landing up:", up, "with", held, "pictures held back");
+  release();
+  await page.waitForFunction(() => [...document.querySelectorAll("#landing .fcard")].every((c) => c.style.backgroundImage.includes("/art/") && !c.textContent), null, { timeout: 5000 }).catch(() => errors.push("the landing's cards never got their art"));
+  await page.screenshot({ path: `${OUT}/09b-landing.png` });
+}
 await finish(browser, errors);

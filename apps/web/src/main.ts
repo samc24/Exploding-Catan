@@ -167,11 +167,17 @@ installSfx();
 installEmoteTray((emoji) => { if (net.online) { if (net.seat !== null) net.emote(emoji); } else showEmote(ui.seat, emoji); });
 wireOnline();
 
-preload().then(() => {
-  // The front door, always and at once; a saved game is offered there, never forced.
-  landing();
-  // A session left online is picked up behind it: a room that comes back opens its lobby
-  // over the landing, a game that comes back takes the landing away (the store's subscriber),
-  // and a server that is asleep or has forgotten us leaves the door as it is.
-  void resumeOnline();
+// The front door, always and at once; a saved game is offered there, never forced.
+landing();
+// The art follows. The landing and the portraits put theirs up as it lands; a table on the
+// screen is drawn again with it, a few times a second at the most.
+let artDue = false;
+preload(() => {
+  if (artDue) return;
+  artDue = true;
+  setTimeout(() => { artDue = false; if (store.get()) render(); }, 200);
 });
+// A session left online is picked up behind it: a room that comes back opens its lobby
+// over the landing, a game that comes back takes the landing away (the store's subscriber),
+// and a server that is asleep or has forgotten us leaves the door as it is.
+void resumeOnline();

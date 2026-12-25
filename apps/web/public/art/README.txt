@@ -5,17 +5,20 @@ Drop files in this folder using the exact names below, then reload the game.
 Anything missing falls back to the built-in drawing, so partial sets are fine —
 add one hex tile and only that hex changes.
 
+The tiles, cards and portraits are WebP, about a tenth the size of the PNGs they
+were made from. To make one:  cwebp -q 85 -m 6 -sharp_yuv in.png -o out.webp
+
 To see which files were found, open the browser console and run showArt().
 
 
-HEX TERRAIN — PNG or JPG, square, 512x512
------------------------------------------
-  hex-wood.png
-  hex-brick.png
-  hex-sheep.png
-  hex-wheat.png
-  hex-ore.png
-  hex-desert.png
+HEX TERRAIN — WebP, square, 512x512
+------------------------------------
+  hex-wood.webp
+  hex-brick.webp
+  hex-sheep.webp
+  hex-wheat.webp
+  hex-ore.webp
+  hex-desert.webp
 
 Send SQUARES with the art bleeding to all four edges. Do NOT pre-cut a hexagon
 — the game clips the hex out for you, which avoids hairline seams between tiles.
@@ -35,20 +38,20 @@ that follows: on the extension board your art is seen a quarter turn over, so
 avoid anything that only reads one way up (lettering, a horizon).
 
 
-RESOURCE CARDS — PNG, portrait, 300x420 (5:7)
-----------------------------------------------
-  res-wood.png
-  res-brick.png
-  res-sheep.png
-  res-wheat.png
-  res-ore.png
-  res-back.png
+RESOURCE CARDS — WebP, portrait, 300x420 (5:7)
+-----------------------------------------------
+  res-wood.webp
+  res-brick.webp
+  res-sheep.webp
+  res-wheat.webp
+  res-ore.webp
+  res-back.webp
 
 These fill the five slots along the bottom bar. The count and the resource
 name are drawn on top of the art, so keep the lower third relatively calm or
 the number gets hard to read. Rendered at 52x70, so 300x420 is plenty.
 
-res-back.png is the BACK of a resource card, and is used in one place only:
+res-back.webp is the BACK of a resource card, and is used in one place only:
 the card the robber takes, flying from the victim to the thief. Every other
 exchange in the game is public and travels face up — a Favor, an Exploding
 Kitten, an Attack, a seven, a trade. The robbery is the one nobody else is
@@ -88,34 +91,34 @@ Just the blank disc. The number and pip dots stay procedural so they remain
 legible, and are drawn on top.
 
 
-CARD FACES — PNG, portrait, 500x700 (5:7)
-------------------------------------------
-  card-implode.png            card-defuse.png
-  card-vp.png                 card-alter.png
-  card-skip.png               card-attack.png
-  card-nope.png               card-favor.png
-  card-explode.png            card-reverse.png
+CARD FACES — WebP, portrait, 500x700 (5:7)
+-------------------------------------------
+  card-implode.webp           card-defuse.webp
+  card-vp.webp                card-alter.webp
+  card-skip.webp              card-attack.webp
+  card-nope.webp              card-favor.webp
+  card-explode.webp           card-reverse.webp
 
-  card-knight-beard.png       card-knight-rainbow.png
-  card-knight-watermelon.png  card-knight-taco.png
-  card-knight-potato.png
+  card-knight-beard.webp      card-knight-rainbow.webp
+  card-knight-watermelon.webp card-knight-taco.webp
+  card-knight-potato.webp
 
-  card-back.png
+  card-back.webp
 
 Full-bleed art, no transparency needed — rounded corners are applied in CSS.
 These fill the kitten cards along the bottom bar (rendered 52x70). Clicking a
 playable card plays it; clicking a card you cannot play enlarges it instead.
 
-card-back.png is used for the deck in the bottom-right corner, which is
+card-back.webp is used for the deck in the bottom-right corner, which is
 rendered at 74x104 — so it can be the same 5:7 art as the faces.
 
 Small labels ("next turn", "1 VP", "react") are drawn in the top-right corner
 of a card when relevant, so avoid putting anything critical there.
 
 
-PROFILE PICTURES — in profile/, PNG, square, 256x256
-----------------------------------------------------
-  profile/1.png  …  profile/40.png
+PROFILE PICTURES — in profile/, WebP, square, 256x256
+-----------------------------------------------------
+  profile/1.webp  …  profile/40.webp
 
 These live in a FOLDER OF THEIR OWN — art/profile/ — so that actual pictures
 of people stay separate from hex tiles and card faces, and it is the ONLY

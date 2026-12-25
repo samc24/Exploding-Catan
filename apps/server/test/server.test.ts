@@ -1,4 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import WebSocket from "ws";
 import type { ClientMsg, ServerMsg } from "@exploding-catan/protocol";
 import { geometry, canPlaceSettlement, type GameState } from "@exploding-catan/engine";
@@ -185,20 +189,21 @@ describe("rooms", () => {
   });
 
   it("sends the record book's lines for the people at the table, and only those", async () => {
-    const { nick } = await import("@exploding-catan/protocol");
-    const store = srv.store as import("../src/store").MemoryStore;
-    store.records = [
-      { at: 1, players: ["Ann", "Ben"], winner: "Ann", winnerIsBot: false, bots: 0, points: 10, mode: "normal" },
-      { at: 2, players: ["Cal", "Dee"], winner: "Dee", winnerIsBot: false, bots: 1, points: 10, mode: "normal" },
-    ];
-    // The server read the book at boot; the test seeds it after, so ask through the one path that reads live.
-    const a = await hello("ann"); // the nickname is the identity, whatever the case
-    a.send({ t: "create", seats: 2, config });
-    await a.next("room");
-    a.send({ t: "records" });
-    const book = await a.next("records");
-    expect(book.list.every((r) => r.players.map(nick).includes("ann"))).toBe(true);
-    a.close();
+    const { MemoryStore } = await import("../src/store");
+    const store = new MemoryStore();
+    const annAndBen = { at: 1, players: ["Ann", "Ben"], winner: "Ann", winnerIsBot: false, bots: 0, points: 10, mode: "normal" };
+    // The book is read at boot, so it is written before the server starts.
+    store.records = [annAndBen, { at: 2, players: ["Cal", "Dee"], winner: "Dee", winnerIsBot: false, bots: 1, points: 10, mode: "normal" }];
+    const booked = startServer({ port: 0, log: () => {}, store });
+    const saved = srv; srv = booked;
+    try {
+      const a = await hello("ann"); // the nickname is the identity, whatever the case
+      a.send({ t: "create", seats: 2, config });
+      await a.next("room");
+      a.send({ t: "records" });
+      expect((await a.next("records")).list).toEqual([annAndBen]);
+      a.close();
+    } finally { srv = saved; await booked.close(); }
   });
 
   it("relays chat to everybody in the room, trimmed", async () => {
@@ -362,6 +367,39 @@ describe("edges", () => {
     a.send({ t: "create", seats: 2, config: { mode: "weird" as never, board: "huge" as never, winPoints: 99, turnSeconds: 5 } });
     const r = (await a.next("room")).room;
     expect(r.config).toEqual({ mode: "normal", board: "auto", winPoints: 20, turnSeconds: 0 });
+    a.close();
+  });
+});
+
+describe("a bad request", () => {
+  /** One raw request line, so nothing tidies the path on the way. Resolves to the status line. */
+  const get = (port: number, path: string) => new Promise<string>((res, rej) => {
+    let got = "";
+    const c = connect(port, "127.0.0.1", () => c.write(`GET ${path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`));
+    c.on("data", (d) => { got += d; }); c.on("close", () => res(got.split("\r\n")[0])); c.on("error", rej);
+  });
+  it("gets a 400 for a path that is no path, and the server keeps serving", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ec-static-"));
+    writeFileSync(join(dir, "index.html"), "<p>hi");
+    const s = startServer({ port: 0, log: () => {}, staticDir: dir });
+    try {
+      for (const path of ["//", "/%", "/%E0%A4%A"]) expect(await get(s.port(), path), path).toMatch(/ 400 /);
+      expect(await get(s.port(), "/")).toMatch(/ 200 /);
+    } finally { await s.close(); rmSync(dir, { recursive: true, force: true }); }
+  });
+  it("a malformed frame costs that socket its connection and nobody else theirs", async () => {
+    const uncaught: unknown[] = [];
+    const note = (e: unknown) => { uncaught.push(e); };
+    process.on("uncaughtException", note);
+    const a = await hello("Ann"), bad = await hello("Bad");
+    const closed = new Promise<void>((r) => bad.ws.once("close", () => r()));
+    bad.ws.on("error", () => {});
+    (bad.ws as unknown as { _socket: { write(b: Buffer): void } })._socket.write(Buffer.from([0xff, 0xff, 0xff, 0xff]));
+    await closed;
+    a.send({ t: "ping" });
+    expect((await a.next("pong")).now).toBeGreaterThan(0);
+    process.off("uncaughtException", note);
+    expect(uncaught).toEqual([]);
     a.close();
   });
 });

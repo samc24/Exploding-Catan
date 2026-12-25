@@ -157,15 +157,15 @@ export function drawPanels(root: HTMLElement, s: GameState, view: number, cb: Pa
   // ── composers opened from the bottom bar ──
   if (cb.composer === "buy" && s.cur === view) {
     const pool = (cb.scratch["buy"] ??= zero());
-    const res = cardsFromPool(pool);
-    const capped = Math.min(res.cards, s.deck.length);
+    const wanted = cardsFromPool(pool), res = cardsFromPool(pool, s.deck.length);
+    const capped = res.cards;
     root.append(h("div", { class: "panel" },
       h("h3", null, "Buy kitten cards"),
       h("p", { class: "sub" }, `Any 3 different resources buys a card. ${Tap} to add, ${tap} past what you hold to clear.`),
       pickRow(pool, (r) => p.res[r] > 0, (r) => { pool[r] = p.res[r] > pool[r] ? pool[r] + 1 : 0; redraw(root, s, view, cb); }, (r) => `have ${p.res[r]}`, (r) => { pool[r]--; redraw(root, s, view, cb); }),
       total(pool) ? h("div", { class: "tsum" }, chips(res.spent), h("span", { class: "arrow" }, "→"), `${capped} card${capped === 1 ? "" : "s"}`,
-        res.cards > capped ? h("span", { class: "mismatch" }, `deck only has ${s.deck.length}`) : null,
-        total(res.left) ? h("span", { class: "mismatch" }, "some cannot pair up: ", chips(res.left)) : null) : null,
+        wanted.cards > capped ? h("span", { class: "mismatch" }, `deck only has ${s.deck.length}`) : null,
+        total(wanted.left) ? h("span", { class: "mismatch" }, "some cannot pair up: ", chips(wanted.left)) : null) : null,
       composerButtons(
         () => { cb.scratch["buy"] = zero(); redraw(root, s, view, cb); },
         () => { delete cb.scratch["buy"]; cb.closeComposer(); },

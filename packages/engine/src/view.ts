@@ -52,7 +52,6 @@ export function eventsFor(events: GameEvent[], seat: number | null): GameEvent[]
     if (ev.type === "kitten" && ev.pid !== seat) return [{ ...ev, card: hiddenCard(ev.card.id) }];
     if (ev.type === "cards" && ev.hidden && ev.from !== seat && ev.to !== seat)
       return [{ ...ev, bundle: { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 } }];
-    if (ev.type === "hint" && ev.seat !== seat) return [];
     return [ev];
   });
 }

@@ -1,11 +1,11 @@
 PROFILE PICTURES
 ================
 
-Drop portraits in here as 1.png, 2.png, 3.png … up to 40.png, then reload the
-game. They show up in the picture picker: New Game, Online before you host or
+Drop portraits in here as 1.webp, 2.webp, 3.webp … up to 40.webp, then reload
+the game. They show up in the picture picker: New Game, Online before you host or
 join, or by clicking your own portrait on your seat card during a game.
 
-  PNG, square, 256x256
+  WebP, square, 256x256
 
 They are shown in a CIRCLE about 64px across, so keep the subject central and
 expect the corners to be cut off. Faces read better than scenes at that size.

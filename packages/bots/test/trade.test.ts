@@ -32,6 +32,22 @@ describe("a bot's open offer", () => {
     expect(decide(bot, viewFor(s, me), now + TRADE_PATIENCE_MS - 1)).toBeNull();
     expect(decide(bot, viewFor(s, me), now + TRADE_PATIENCE_MS)).toEqual({ type: "cancelTrade", seat: me });
   });
+  it("whose goods were exploded away is closed by the first deal, not tried for ever", () => {
+    const { s: base, now } = toMain(5);
+    const me = base.cur;
+    let s = structuredClone(base);
+    const others = s.players.filter((p) => p.id !== me).map((p) => p.id);
+    s.players[me].res = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
+    s.trade = { from: me, offer: { wood: 1, brick: 0, sheep: 0, wheat: 0, ore: 0 }, want: { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 1 }, replies: Object.fromEntries(others.map((id) => [id, "yes"])), since: now };
+    const bot = createBot(me, 1);
+    const a = decide(bot, viewFor(s, me), now)!;
+    expect(a.type).toBe("acceptTrade");
+    const r = applyAction(s, a, now);
+    if (!r.ok) throw new Error(r.error);
+    s = r.state;
+    expect(s.trade).toBeNull();
+    expect(decide(bot, viewFor(s, me), now + 400)?.type).not.toBe("acceptTrade");
+  });
   it("takes the first yes at once", () => {
     const { s: base, now } = toMain(5);
     const me = base.cur;

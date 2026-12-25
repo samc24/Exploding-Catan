@@ -10,7 +10,7 @@ import { CODE_CHARS, PROTOCOL_VERSION, addRecord, cleanName, nick, type ClientMs
 import { Refused, Room, type Client } from "./room";
 import { MemoryStore, type RoomStore } from "./store";
 
-const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".json": "application/json", ".txt": "text/plain" };
+const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".json": "application/json", ".txt": "text/plain" };
 
 interface Session { token: string; uid: string; name: string; room: Room | null; ws: WebSocket | null }
 
@@ -77,6 +77,8 @@ export function startServer(opts: ServerOptions = {}) {
     const fail = (message: string) => send({ t: "error", message });
     const clientOf = (s: Session): Client => ({ uid: s.uid, name: s.name, connected: true, send });
 
+    // A malformed frame or a broken pipe. The socket closes itself; unheard, the error would end the process.
+    ws.on("error", (err) => log(`socket error: ${err.message}`));
     ws.on("message", (raw) => {
       let msg: ClientMsg;
       try { msg = JSON.parse(String(raw)); } catch { fail("not JSON"); return; }
@@ -176,11 +178,13 @@ export function startServer(opts: ServerOptions = {}) {
 }
 
 function serveStatic(req: IncomingMessage, res: ServerResponse, dir: string | null, rooms: Map<string, Room>): void {
-  const url = new URL(req.url ?? "/", "http://x");
+  let path: string;
+  try { path = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname); }
+  catch { res.writeHead(400); res.end("bad request"); return; }
   // Any origin may ask: the web app on Pages knocks here to wake a sleeping host before connecting.
-  if (url.pathname === "/health") { res.writeHead(200, { "content-type": "application/json", "access-control-allow-origin": "*", "cache-control": "no-store" }); res.end(JSON.stringify({ ok: true, rooms: rooms.size })); return; }
+  if (path === "/health") { res.writeHead(200, { "content-type": "application/json", "access-control-allow-origin": "*", "cache-control": "no-store" }); res.end(JSON.stringify({ ok: true, rooms: rooms.size })); return; }
   if (!dir) { res.writeHead(404); res.end("no static dir"); return; }
-  let p = normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, "");
+  let p = normalize(path).replace(/^(\.\.[/\\])+/, "");
   if (p.endsWith("/")) p += "index.html";
   const file = join(dir, p);
   if (!file.startsWith(dir) || !existsSync(file) || !statSync(file).isFile()) {

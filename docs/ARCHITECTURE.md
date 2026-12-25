@@ -207,7 +207,8 @@ room code write anything.
 
 `apps/server` replaces that with an authoritative server running this same
 engine. A room owns the real `GameState`; clients send actions, the server
-stamps the sender's seat on them, applies them, and sends each seat
+checks every field of them (`actions.ts`), stamps the sender's seat on them,
+applies them, and sends each seat
 `viewFor(state, seat)`: its own cards, face-down placeholders for everyone
 else's, a deck of the right length with nothing in it, and no snapshots. The
 view is still a `GameState`, so the web app renders and queries it with the

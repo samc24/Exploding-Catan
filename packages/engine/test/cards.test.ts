@@ -7,6 +7,20 @@ function base(seed = 3): GameState {
 }
 const other = (s: GameState, k = 1) => (s.cur + k) % s.players.length;
 
+describe("buying past the end of the deck", () => {
+  it("charges only for the cards there were", () => {
+    let s = noKittens(toMain(3));
+    const me = s.cur;
+    s = setRes(s, me, { wood: 3, brick: 3, sheep: 3 });
+    s.deck = [{ id: 900, key: "skip", flavor: null, boughtTurn: -2 }];
+    const bank = { ...s.bank };
+    s = must(s, { type: "buyCards", seat: me, spend: bundle({ wood: 3, brick: 3, sheep: 3 }) });
+    expect(s.players[me].cards.length).toBe(1);
+    expect(s.players[me].res).toEqual(bundle({ wood: 2, brick: 2, sheep: 2 }));
+    expect(s.bank).toEqual({ ...bank, wood: bank.wood + 1, brick: bank.brick + 1, sheep: bank.sheep + 1 });
+  });
+});
+
 describe("Skip", () => {
   it("costs the target their next turn", () => {
     let s = dealTo(base(), base().cur, "skip");

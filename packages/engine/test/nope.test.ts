@@ -42,7 +42,23 @@ describe("Noping a card", () => {
     s = dealTo(s, me, "skip"); s = dealTo(s, me, "nope");
     s = must(s, { type: "playCard", seat: me, cardId: card(s, me, "skip").id });
     s = must(s, { type: "pickSeat", seat: me, target: nxt(s) });
-    expect(refused(s, { type: "nope", seat: me, jid: last(s).id })).toBeTruthy();
+    // Refused for whose line it is, not for reach: the line is still open.
+    expect(openEntries(s, T0).map((e) => e.id)).toContain(last(s).id);
+    expect(refused(s, { type: "nope", seat: me, jid: last(s).id })).toMatch(/does not answer that line/);
+
+    // Four lines are in reach. The roll is answerable while three have followed it, and gone at the fourth.
+    s = base();
+    const foe = nxt(s);
+    s = dealTo(s, foe, "nope");
+    s = setRes(s, me, { wood: 16 });
+    const roll = last(s);
+    expect(roll.kind).toBe("roll");
+    const answerable = () => answersFor(s, "nope", foe, T0).some((a) => "jid" in a && a.jid === roll.id);
+    for (let line = 1; line <= 4; line++) {
+      s = must(s, { type: "bankTrade", seat: me, give: bundle({ wood: 1 }), get: bundle({ ore: 1 }) });
+      expect(answerable(), `${line} lines later`).toBe(line < 4);
+    }
+    expect(refused(s, { type: "nope", seat: foe, jid: roll.id })).toMatch(/no longer be answered/);
   });
   it("a Noped roll is thrown again and the turn carries on", () => {
     let s = base();
@@ -97,8 +113,13 @@ describe("Noping a turn", () => {
     expect(last(s).turn).toBe(s.turnCounter);
   });
   it("cannot be done by the player whose turn it is, nor while a forced Nope is pending", () => {
-    const s = dealTo(base(), base().cur, "nope");
+    let s = dealTo(base(), base().cur, "nope");
     expect(refused(s, { type: "nopeTurn", seat: s.cur })).toMatch(/own turn/);
+    const other = nxt(s, 3);
+    s = dealTo(s, nxt(s, 2), "nope"); s = dealTo(s, other, "nope");
+    expect(applyAction(s, { type: "nopeTurn", seat: other }, T0).ok).toBe(true);
+    s.forcedNope = { pid: nxt(s, 2), winner: s.cur };
+    expect(refused(s, { type: "nopeTurn", seat: other })).toMatch(/no turn to cancel/);
   });
   it("a Nope can be Noped: the turn comes back exactly as it stood", () => {
     let s = base();
@@ -206,17 +227,23 @@ describe("the forced Nope on a win", () => {
   it("makes the next Nope-holder cancel the winning turn, and strips the Feral Kittens", () => {
     let s = base();
     const geo = geometry(s.board);
-    const me = s.cur, holder = nxt(s, 2);
+    const me = s.cur, holder = nxt(s, 2), bystander = nxt(s, 3);
     s = structuredClone(s); s.winPoints = 3;
     s = dealTo(s, me, "vp");
-    s = dealTo(s, holder, "nope");
+    s = dealTo(s, holder, "nope"); s = dealTo(s, bystander, "nope");
+    const rollEntry = last(s);
+    expect(rollEntry.kind).toBe("roll");
     s = giveRes(s, me, { wood: 1, brick: 1 });
     const eid = geo.edges.find((e) => canPlaceRoad(s, geo, e.id, me, null))!.id;
     s = must(s, { type: "placeRoad", seat: me, eid });
     expect(s.phase).not.toBe("over");
     expect(s.forcedNope).toEqual({ pid: holder, winner: me });
     expect(refused(s, { type: "endTurn", seat: me })).toMatch(/open window/);
-    expect(refused(s, { type: "nopeTurn", seat: nxt(s) })).toBeTruthy();
+    // Only the forced player may spend one, though another holds a Nope and the roll is still in reach.
+    expect(refused(s, { type: "nopeTurn", seat: bystander })).toMatch(/no turn to cancel/);
+    expect(refused(s, { type: "nope", seat: bystander, jid: rollEntry.id })).toMatch(/does not answer that line/);
+    expect(answersFor(s, "nope", bystander, T0)).toEqual([]);
+    expect(answersFor(s, "nope", holder, T0).some((a) => "jid" in a && a.jid === rollEntry.id)).toBe(true);
     s = must(s, { type: "nopeTurn", seat: holder });
     expect(s.forcedNope).toBeNull();
     expect(s.winner).toBeNull();

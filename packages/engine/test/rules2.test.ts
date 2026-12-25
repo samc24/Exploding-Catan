@@ -148,6 +148,32 @@ describe("trades under a Nope", () => {
   });
 });
 
+describe("an accepted offer whose goods are gone", () => {
+  /** `me` has offered a wood for an ore, and the partner has said yes. */
+  function agreed(): { s: GameState; me: number; partner: number } {
+    let s = base();
+    const me = s.cur, partner = nxt(s);
+    s = setRes(s, me, { wood: 1 }); s = setRes(s, partner, { ore: 1 });
+    s = must(s, { type: "offerTrade", seat: me, offer: bundle({ wood: 1 }), want: bundle({ ore: 1 }) });
+    return { s: must(s, { type: "answerTrade", seat: partner, accept: true }), me, partner };
+  }
+  it("closes when the offerer no longer has what they offered", () => {
+    const { s, me, partner } = agreed();
+    const r = applyAction(setRes(s, me, {}), { type: "acceptTrade", seat: me, with: partner }, T0);
+    if (!r.ok) throw new Error(r.error);
+    expect(r.state.trade).toBeNull();
+    expect(r.state.players[partner].res).toEqual(bundle({ ore: 1 }));
+    expect(r.events.some((e) => e.type === "feed" && /no longer has/.test(e.text))).toBe(true);
+  });
+  it("marks the partner as unable to pay, and leaves the offer open to the others", () => {
+    const { s, me, partner } = agreed();
+    const t = must(setRes(s, partner, {}), { type: "acceptTrade", seat: me, with: partner });
+    expect(t.trade!.replies[partner]).toBe("cant");
+    expect(t.players[me].res).toEqual(bundle({ wood: 1 }));
+    expect(refused(t, { type: "acceptTrade", seat: me, with: partner })).toMatch(/have not accepted/);
+  });
+});
+
 describe("the journal", () => {
   it("never drops a snapshot a line within reach could still need", () => {
     let s = noKittens(toMain(5));
